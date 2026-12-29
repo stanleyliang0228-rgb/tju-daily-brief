@@ -17,7 +17,7 @@ BASE = "http://127.0.0.1:4000"
 AUTH = os.environ.get("AUTH_CODE", "CHANGE_ME")
 BRIEF_DIR = "/home/azureuser/tjubrief"
 STATE = "/home/azureuser/weread-bridge/state.json"
-LOCK = "/tmp/tjubrief_sync.lock"
+LOCK = os.path.join(BRIEF_DIR, ".sync.lock")
 CST = datetime.timezone(datetime.timedelta(hours=8))
 
 

@@ -632,15 +632,15 @@ border:1px solid var(--line);background:#eef3f9}
 <div class="topbar">
 <p>__ACTS__ 个未过期活动 · 更新于 __GEN_SHORT__</p>
 <div class="topnav">
-<a href="/calendar.html">日历</a>
-<a href="/all.html">全部推文</a>
-<a href="/sources.html">来源</a>
+<a href="/calendar.html?v=__V__">日历</a>
+<a href="/all.html?v=__V__">全部推文</a>
+<a href="/sources.html?v=__V__">来源</a>
 <a href="http://YOUR_SERVER_IP:4000" target="_blank" rel="noopener">后台</a>
 <a href="/feed.xml">RSS</a>
 </div>
 </div>
 </header>
-""".replace("__CSS__", COMMON_CSS).replace("__NOCACHE__", NOCACHE_META)
+""".replace("__CSS__", COMMON_CSS).replace("__NOCACHE__", NOCACHE_META).replace("__V__", generated.replace(" ", "-").replace(":", ""))
         .replace("__GENERATED__", esc(generated))
         .replace("__ACTS__", str(len(activities)))
         .replace("__MPS__", str(mp_count))
@@ -706,7 +706,7 @@ border:1px solid var(--line);background:#eef3f9}
     else:
         parts.append(
             '<div class="empty">截至今天暂无「未过期且写明具体时间」的活动，明早自动重新检查。'
-            '可查看 <a href="/all.html">全部推文</a> 了解原始通知。</div>'
+            '可查看 <a href="/all.html?v=__V__">全部推文</a> 了解原始通知。</div>'
         )
     parts.append("</div>")
 
@@ -789,9 +789,9 @@ text-overflow:ellipsis;white-space:nowrap}
 <div class="topbar">
 <p>有明确日期的未过期活动 · 更新于 __GENERATED__</p>
 <div class="topnav">
-<a href="/">每日简报</a>
-<a href="/all.html">全部推文</a>
-<a href="/sources.html">来源</a>
+<a href="/?v=__V__">每日简报</a>
+<a href="/all.html?v=__V__">全部推文</a>
+<a href="/sources.html?v=__V__">来源</a>
 <a href="http://YOUR_SERVER_IP:4000" target="_blank" rel="noopener">后台</a>
 </div>
 </div>
@@ -805,7 +805,7 @@ text-overflow:ellipsis;white-space:nowrap}
 <h2 id="listTitle">本月活动</h2>
 <div id="eventList"></div>
 </div>
-<footer>日期取活动结束日；未写明具体日期或周期性的活动请见 <a href="/">每日简报</a></footer>
+<footer>日期取活动结束日；未写明具体日期或周期性的活动请见 <a href="/?v=__V__">每日简报</a></footer>
 </div>
 <script>
 var EVENTS = __EVENTS__;
@@ -864,7 +864,7 @@ document.getElementById('next').onclick=function(){state.m++;if(state.m>12){stat
 document.getElementById('today').onclick=function(){var d=new Date();state={y:d.getFullYear(),m:d.getMonth()+1};selected='';renderCal();renderList();};
 renderCal(); renderList();
 </script></body></html>"""
-    page = (page.replace("__CSS__", COMMON_CSS).replace("__NOCACHE__", NOCACHE_META)
+    page = (page.replace("__CSS__", COMMON_CSS).replace("__NOCACHE__", NOCACHE_META).replace("__V__", generated.replace(" ", "-").replace(":", ""))
                 .replace("__GENERATED__", esc(generated))
                 .replace("__EVENTS__", ev_json)
                 .replace("__TODAY__", str(today))
@@ -973,9 +973,9 @@ def render_sources_page(feeds, wewe_items, generated):
 <div class="topbar">
 <p>超过 32 小时未同步标记为「延迟」 · 更新于 __GENERATED__</p>
 <div class="topnav">
-<a href="/">每日简报</a>
-<a href="/all.html">全部推文</a>
-<a href="/calendar.html">活动日历</a>
+<a href="/?v=__V__">每日简报</a>
+<a href="/all.html?v=__V__">全部推文</a>
+<a href="/calendar.html?v=__V__">活动日历</a>
 <a href="http://YOUR_SERVER_IP:4000" target="_blank" rel="noopener">后台</a>
 </div>
 </div>
@@ -990,7 +990,7 @@ def render_sources_page(feeds, wewe_items, generated):
 __ACCT__
 <footer>公众号每日 05:30 / 17:30 抓取，完成后自动更新页面</footer>
 </div></body></html>"""
-    return (page.replace("__CSS__", COMMON_CSS).replace("__NOCACHE__", NOCACHE_META)
+    return (page.replace("__CSS__", COMMON_CSS).replace("__NOCACHE__", NOCACHE_META).replace("__V__", generated.replace(" ", "-").replace(":", ""))
                 .replace("__GENERATED__", esc(generated))
                 .replace("__TOTAL__", str(len(src)))
                 .replace("__OK__", str(ok))
@@ -1068,9 +1068,9 @@ background:#e8f1ff;border-radius:6px;padding:2px 8px}
 <div class="topbar">
 <p>近 14 天 __TOTAL__ 篇 · 更新于 __GENERATED__</p>
 <div class="topnav">
-<a href="/">每日简报</a>
-<a href="/calendar.html">活动日历</a>
-<a href="/sources.html">来源</a>
+<a href="/?v=__V__">每日简报</a>
+<a href="/calendar.html?v=__V__">活动日历</a>
+<a href="/sources.html?v=__V__">来源</a>
 <a href="http://YOUR_SERVER_IP:4000" target="_blank" rel="noopener">后台</a>
 </div>
 </div>
@@ -1096,7 +1096,7 @@ document.getElementById('count').textContent='当前显示 '+n+' 条推文';
 document.getElementById('none').style.display=n?'none':'block';}
 sel.addEventListener('change',apply);kw.addEventListener('input',apply);apply();
 </script></body></html>
-""".replace("__CSS__", COMMON_CSS).replace("__NOCACHE__", NOCACHE_META)
+""".replace("__CSS__", COMMON_CSS).replace("__NOCACHE__", NOCACHE_META).replace("__V__", generated.replace(" ", "-").replace(":", ""))
         .replace("__MPS__", str(mp_count))
         .replace("__TOTAL__", str(len(items)))
         .replace("__GENERATED__", esc(generated))

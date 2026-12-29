@@ -18,3 +18,4 @@ probe_*
 preview_*.html
 crop_*.png
 .DS_Store
+.sync.lock
