@@ -54,13 +54,17 @@ def notice_category(title):
     return "其他通知"
 
 # 只在含活动语境的行里识别明确时间，避开页脚发布日期
+_PREFIX = r"(?:凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|晚间|夜间)?"
+_CLK_CORE = (
+    r"\d{1,2}\s*(?:[:：]\s*\d{2}(?:\s*[-~至到]\s*\d{1,2}\s*[:：]\s*\d{2})?"
+    r"|[时点]\s*(?:\d{1,2}\s*分)?)"
+)
+_CLK_PAT = _PREFIX + r"\s*" + _CLK_CORE
+_OPT_CLK = r"(?:\s*" + _CLK_PAT + r")?"
+
 TIME_RE = re.compile(
-    r"(20\d{2}\s*[-年/.]\s*\d{1,2}\s*[-月/.]\s*(?:\d{1,2}\s*日?|[上中下]{1,2}旬)"
-    r"(?:\s*(?:凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|晚间|夜间)?\s*\d{1,2}\s*[:：]\s*\d{2}"
-    r"(?:\s*[-~至到]\s*\d{1,2}\s*[:：]\s*\d{2})?)?"
-    r"|\d{1,2}\s*月\s*(?:\d{1,2}\s*日|[上中下]{1,2}旬)\s*(?:周[一二三四五六日天])?"
-    r"(?:\s*(?:凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|晚间|夜间)?\s*\d{1,2}\s*[:：]\s*\d{2}"
-    r"(?:\s*[-~至到]\s*\d{1,2}\s*[:：]\s*\d{2})?)?"
+    r"(20\d{2}\s*[-年/.]\s*\d{1,2}\s*[-月/.]\s*(?:\d{1,2}\s*日?|[上中下]{1,2}旬)" + _OPT_CLK +
+    r"|\d{1,2}\s*月\s*(?:\d{1,2}\s*日|[上中下]{1,2}旬)\s*(?:周[一二三四五六日天])?" + _OPT_CLK +
     r"|(?:周|星期)[一二三四五六日天]\s*(?:上午|下午|晚上)?\s*"
     r"\d{1,2}\s*[:：]\s*\d{2}"
     r"|\d{1,2}\s*[:：]\s*\d{2}\s*[-~至到]\s*\d{1,2}\s*[:：]\s*\d{2})"
@@ -70,10 +74,6 @@ _XUN_PAT = r"[上中下]{1,2}旬"
 _DATE_PAT = (
     r"(?:20\d{2}\s*[-年/.]\s*\d{1,2}\s*[-月/.]\s*(?:\d{1,2}\s*日?|" + _XUN_PAT + r")"
     r"|\d{1,2}\s*月\s*(?:\d{1,2}\s*日|" + _XUN_PAT + r")\s*(?:周[一二三四五六日天])?)"
-)
-_CLK_PAT = (
-    r"(?:凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|晚间|夜间)?\s*"
-    r"\d{1,2}\s*[:：]\s*\d{2}(?:\s*[-~至到]\s*\d{1,2}\s*[:：]\s*\d{2})?"
 )
 DATE_RANGE_RE = re.compile(
     r"(?P<a>" + _DATE_PAT + r"(?:\s*" + _CLK_PAT + r")?)"
@@ -391,6 +391,41 @@ def xun_day(x):
     return 15
 
 
+def _norm_clock(text):
+    """把时刻统一成 HH:MM（或 HH:MM-HH:MM）；没有具体时刻返回空串。"""
+    if not text:
+        return ""
+    s = re.sub(r"\s+", "", text)
+    pm = bool(re.search(r"下午|傍晚|晚上|晚间|夜间", text))
+    m = re.search(r"(\d{1,2})[:：](\d{2})(?:[-~至到](\d{1,2})[:：](\d{2}))?", s)
+    if m:
+        h1 = int(m.group(1))
+        if pm and h1 < 12:
+            h1 += 12
+        if m.group(3) is not None:
+            h2 = int(m.group(3))
+            if pm and h2 < 12:
+                h2 += 12
+            return "%02d:%s-%02d:%s" % (h1, m.group(2), h2, m.group(4))
+        return "%02d:%s" % (h1, m.group(2))
+    m = re.search(r"(\d{1,2})\s*[时点]\s*(?:(\d{1,2})\s*分)?", s)
+    if m:
+        h1 = int(m.group(1))
+        if pm and h1 < 12:
+            h1 += 12
+        return "%02d:%02d" % (h1, int(m.group(2) or 0))
+    return ""
+
+
+def _canon_date_text(d, raw=""):
+    """统一的日期写法：YYYY年M月D日（旬写法保留为 YYYY年M月X旬）。"""
+    if raw and "旬" in raw:
+        m = re.search(r"(\d{1,2})\s*月\s*([上中下]{1,2})旬", raw)
+        if m:
+            return "%d年%d月%s旬" % (d.year, int(m.group(1)), m.group(2))
+    return "%d年%d月%d日" % (d.year, d.month, d.day)
+
+
 def parse_date_from_line(line, default_year):
     """从含时间语境的行里提取 (展示时间, 结束日期 date 或 None表示周期性)。"""
     full_dates = re.findall(
@@ -449,7 +484,7 @@ def parse_date_range(m, default_year):
     a_date = pa[1]
     pb = parse_date_from_line(b, a_date.year)
     if pb:
-        end_disp, b_date = pb
+        b_date = pb[1]
     else:
         md = re.search(r"(\d{1,2})\s*[日号]", b)
         if not md:
@@ -458,28 +493,22 @@ def parse_date_range(m, default_year):
             b_date = datetime.date(a_date.year, a_date.month, int(md.group(1)))
         except ValueError:
             return None
-        end_disp = "%d年%d月%d日" % (b_date.year, b_date.month, b_date.day)
-    mt = re.search(_CLK_PAT, b)
-    if mt and mt.group(0).strip():
-        end_disp = end_disp + " " + mt.group(0).strip()
-    else:
-        mt2 = re.search(
-            r"((?:凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|晚间|夜间)?\s*"
-            r"\d{1,2}\s*[时点](?:\s*\d{1,2}\s*分)?)", b)
-        if mt2 and mt2.group(0).strip():
-            end_disp = end_disp + " " + mt2.group(0).strip()
     if b_date < a_date:
         # 跨年写法（如「12月30日至1月5日」）：结束日期顺延到下一年
         try:
             b_date = b_date.replace(year=b_date.year + 1)
         except ValueError:
             return None
-        if "年" not in end_disp:
-            end_disp = "%d年%s" % (b_date.year, end_disp)
-    disp = re.sub(r"\s+", " ", m.group(0)).strip()
-    disp = re.sub(r"(?<=\d)\s+(?=[年月日号旬])", "", disp)
-    disp = re.sub(r"(?<=[年月])\s+(?=\d)", "", disp)
-    return disp, a_date, b_date, end_disp
+    # 统一写法：两端都写全「YYYY年M月D日」，时刻有则写、无则不写，区间用「至」连接
+    a_disp = _canon_date_text(a_date, a)
+    clock_a = _norm_clock(a)
+    if clock_a:
+        a_disp += " " + clock_a
+    b_disp = _canon_date_text(b_date, b)
+    clock_b = _norm_clock(b)
+    if clock_b:
+        b_disp += " " + clock_b
+    return a_disp + "至" + b_disp, a_date, b_date, b_disp
 
 
 def parse_event_from_raw(raw):
@@ -571,13 +600,12 @@ def parse_event_from_raw(raw):
                     display = re.sub(r"20\d{2}", str(end_date.year), display)
                     if not display.startswith(str(end_date.year)):
                         display = "%d年%s" % (end_date.year, display)
-            # 保留时段与时刻（中午 12:00、下午 2:00 等）
-            tm_part = re.search(
-                r"((?:凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|晚间|夜间)?\s*"
-                r"\d{1,2}\s*[:：]\s*\d{2}(?:\s*[-~至到]\s*\d{1,2}\s*[:：]\s*\d{2})?)", t)
-            if tm_part and tm_part.group(1) not in display:
-                display = display + " " + tm_part.group(1)
-            display = re.sub(r"\s+", " ", display).strip()
+            # 统一写法：YYYY年M月D日 + 具体时刻（有则写、无则不写）
+            if end_date is not None:
+                clock = _norm_clock(t)
+                display = _canon_date_text(end_date, t) + ((" " + clock) if clock else "")
+            else:
+                display = re.sub(r"\s+", " ", t).strip()
             pre = line[max(0, m.start() - 12):m.start()]
             post = line[m.end():m.end() + 12]
             if DEADLINE_NEAR.search(pre) or DEADLINE_NEAR.search(post):
@@ -617,10 +645,15 @@ def parse_event_from_raw(raw):
         # 正文抓到了，但没有明确时间（返回空结果而非 None，便于缓存、不重复抓取）
         return {"time": None, "mode": None, "deadline": None,
                 "end": None, "deadline_date": None}
-    # 截止时间：多个批次时取最早的一个（最紧急的那个批次）
+    # 截止时间：有截止语境时，取推文里所有出现时间中最早的那个
     deadline = deadline_date = None
     if dl_cands:
-        deadline_date, deadline = min(dl_cands, key=lambda x: x[0])
+        pool = list(dl_cands)
+        for c in candidates:
+            d0 = c[4] or c[3]
+            if d0:
+                pool.append((d0, c[2]))
+        deadline_date, deadline = min(pool, key=lambda x: x[0])
     if candidates:
         candidates.sort(key=lambda x: (x[0], -x[1].toordinal()))
         best_score = candidates[0][0]
@@ -895,16 +928,14 @@ font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inher
         parts.append('<div id="actList"><ul>')
         for it in sorted_acts:
             cat = classify_activity(it["title"])
-            # 活动时间完整列出（时间段保留起止），有截止时间再单独标出最早截止
+            # 有截止时间就只显示最早的截止（取推文所有出现时间的最早）；没有截止才显示活动时间
             deadline = it.get("deadline") or ""
             time_txt = it.get("time") or ""
-            if deadline and time_txt == deadline:
-                time_txt = ""
             tags = []
-            if time_txt:
-                tags.append('<span class="tag">%s</span>' % esc(time_txt))
             if deadline:
                 tags.append('<span class="dl_tag">截止 %s</span>' % esc(deadline))
+            elif time_txt:
+                tags.append('<span class="tag">%s</span>' % esc(time_txt))
             thumb = ('<img class="thumb" src="%s" loading="lazy" alt="" onerror="this.remove()">'
                      % esc(it["cover"])) if it.get("cover") else ""
             search = (it["title"] + " " + it["source"]).lower()
@@ -1307,9 +1338,10 @@ def render_rss(activities, generated):
         return "<![CDATA[" + str(s).replace("]]>", "]]]]><![CDATA[>") + "]]>"
     items = []
     for it in activities:
-        desc = "时间：%s ｜ 形式：%s ｜ 来源：%s" % (it["time"], it["mode"], it["source"])
         if it.get("deadline"):
-            desc += " ｜ 截止：%s" % it["deadline"]
+            desc = "截止：%s ｜ 形式：%s ｜ 来源：%s" % (it["deadline"], it["mode"], it["source"])
+        else:
+            desc = "时间：%s ｜ 形式：%s ｜ 来源：%s" % (it["time"], it["mode"], it["source"])
         items.append(
             "<item><title>%s</title><link>%s</link><guid isPermaLink=\"false\">%s</guid>"
             "<description>%s</description></item>"
@@ -1318,7 +1350,7 @@ def render_rss(activities, generated):
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<rss version="2.0"><channel>'
             '<title>天大 · 每日校园活动简报</title>'
-            '<link>https://20-24-71-9.sslip.io/</link>'
+            '<link>https://YOUR_DOMAIN/</link>'
             '<description>只收录写明时间且未过期的天津大学校园活动</description>'
             '<language>zh-CN</language>%s</channel></rss>' % "".join(items))
 
