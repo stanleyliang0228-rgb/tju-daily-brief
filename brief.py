@@ -446,11 +446,18 @@ def parse_event_from_raw(raw):
     far_limit = today + datetime.timedelta(days=365)
 
     candidates = []
-    for line in lines:
+    line_ctx = [bool(TIME_CONTEXT.search(ln)) for ln in lines]
+    for idx, line in enumerate(lines):
         if not line or len(line) > 260 or NOISE.search(line):
             continue
-        if not TIME_CONTEXT.search(line):
-            continue
+        weak = False
+        if not line_ctx[idx]:
+            # 时间常单独成行（如「12月30日 15:00-16:30」），语境在相邻行
+            lo = max(0, idx - 2)
+            hi = min(len(lines), idx + 3)
+            if not any(line_ctx[lo:hi]):
+                continue
+            weak = True
         m = TIME_RE.search(line)
         if not m:
             continue
@@ -475,6 +482,8 @@ def parse_event_from_raw(raw):
             score += 1
         if re.search(r"报名|截止|提交", line):
             score += 1
+        if weak:
+            score += 2  # 语境来自相邻行，优先级略低
         if end_date is None:
             score += 2
         elif end_date > far_limit:
@@ -489,9 +498,15 @@ def parse_event_from_raw(raw):
     offline = bool(re.search(r"地点|校区|报告厅|教室|图书馆|会堂|大学生活动中心|操场|体育馆", full))
     mode = "线上+线下" if (online and offline) else ("线上" if online else ("线下" if offline else "线上/线下"))
     deadline = extract_deadline(lines, today, default_year)
+    deadline_date = None
+    if deadline:
+        parsed_dl = parse_date_from_line(deadline, default_year)
+        if parsed_dl:
+            deadline_date = parsed_dl[1]
     return {"time": display, "mode": mode,
             "end": end_date.isoformat() if end_date else None,
-            "deadline": deadline}
+            "deadline": deadline,
+            "deadline_date": deadline_date.isoformat() if deadline_date else None}
 
 
 def extract_event_time(url):
@@ -721,18 +736,22 @@ font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inher
             parts.append('<div class="cat-block" data-cat="%s">' % esc(cat))
             parts.append("<ul>")
             for it in items:
-                dl = ('<span class="dl_tag">截止 %s</span>' % esc(it["deadline"])) if it.get("deadline") else ""
+                # 有截止时间时只显示截止时间，否则显示活动时间
+                deadline = it.get("deadline")
+                label = deadline or it.get("time") or ""
+                ltag = "dl_tag" if deadline else "tag"
+                lprefix = "截止 " if deadline else ""
                 thumb = ('<img class="thumb" src="%s" loading="lazy" alt="" onerror="this.remove()">'
                          % esc(it["cover"])) if it.get("cover") else ""
                 search = (it["title"] + " " + it["source"]).lower()
                 parts.append(
                     '<li class="act-card" data-cat="%s" data-search="%s">%s'
                     '<div class="body">'
-                    '<div class="meta"><span class="tag">%s</span>'
-                    '<span class="src_tag">%s</span>%s</div>'
+                    '<div class="meta"><span class="%s">%s%s</span>'
+                    '<span class="src_tag">%s</span></div>'
                     '<a class="act_title" href="%s" target="_blank" rel="noopener">%s</a></div></li>'
                     % (esc(cat), esc(search), thumb,
-                       esc(it["time"]), esc(it["source"]), dl,
+                       ltag, esc(lprefix), esc(label), esc(it["source"]),
                        esc(it["url"]), esc(it["title"]))
                 )
             parts.append("</ul></div>")
@@ -865,11 +884,12 @@ def render_calendar_page(activities, generated, mp_count=0):
     """活动日历页：按月展示有明确日期的活动，点击日期查看当天活动。"""
     events = []
     for it in activities:
-        end = (it.get("end") or "")[:10]
-        if not end:
+        # 日历按截止时间落日期；无截止时间则用活动结束日
+        date = it.get("deadline_date") or (it.get("end") or "")[:10]
+        if not date:
             continue
         events.append({
-            "date": end, "title": it["title"], "source": it["source"],
+            "date": date, "title": it["title"], "source": it["source"],
             "time": it["time"], "mode": it["mode"],
             "deadline": it.get("deadline") or "", "url": it["url"],
         })
@@ -935,7 +955,7 @@ text-overflow:ellipsis;white-space:nowrap}
 <h2 id="listTitle">本月活动</h2>
 <div id="eventList"></div>
 </div>
-<footer>日期取活动结束日</footer>
+<footer>日期取截止时间</footer>
 </div>
 <script>
 var EVENTS = __EVENTS__;
@@ -981,10 +1001,10 @@ function renderList(){
   box.innerHTML=order.map(function(d){
     var head=selected?'':'<div class="day-title">'+d.slice(5).replace('-','月')+'日</div>';
     return head+groups[d].map(function(e){
-      var tm=shortTime(e.time);
-      return '<div class="ev"><div class="meta">'+(tm?'<span class="tag">'+esc(tm)+'</span>':'')+
+      var raw=e.deadline||e.time||'', tm=shortTime(raw);
+      return '<div class="ev"><div class="meta">'+(raw?'<span class="tag">'+esc(tm||raw)+'</span>':'')+
         '<span class="mode_tag">'+esc(e.mode)+'</span><span class="src_tag">'+esc(e.source)+'</span>'+
-        (e.deadline?'<span class="dl_tag">截止 '+esc(e.deadline)+'</span>':'')+'</div>'+
+        '</div>'+
         '<a class="act_title" href="'+esc(e.url)+'" target="_blank" rel="noopener">'+esc(e.title)+'</a></div>';
     }).join('');
   }).join('');
@@ -1345,6 +1365,7 @@ def main():
                     "time": res["time"] if res else None,
                     "mode": res["mode"] if res else None,
                     "deadline": res.get("deadline") if res else None,
+                    "deadline_date": res.get("deadline_date") if res else None,
                     "end": res.get("end") if res else None,
                     "checked": today_str,
                 }
@@ -1353,7 +1374,7 @@ def main():
     seen_acts = set()
 
     def add_activity(title, url, source, time_str, mode, deadline=None,
-                     end=None, cover=None):
+                     end=None, cover=None, deadline_date=None):
         key = canon_event_title(title)
         if not key:
             return
@@ -1374,7 +1395,8 @@ def main():
                 parts = [p.strip() for p in a["source"].split(" / ") if p.strip()]
                 if source and source not in parts and len(parts) < 3:
                     a["source"] = " / ".join(parts + [source])
-                for fld, val in (("deadline", deadline), ("end", end), ("cover", cover)):
+                for fld, val in (("deadline", deadline), ("end", end),
+                                 ("deadline_date", deadline_date), ("cover", cover)):
                     if val and not a.get(fld):
                         a[fld] = val
                 return
@@ -1382,15 +1404,24 @@ def main():
         activities.append({
             "title": title, "url": url, "source": source,
             "time": time_str, "mode": mode or "线上/线下",
-            "deadline": deadline, "end": end, "cover": cover or "",
+            "deadline": deadline, "deadline_date": deadline_date,
+            "end": end, "cover": cover or "",
         })
 
     for c in candidates:
         d = detail_cache.get(c["url"])
-        if d and d.get("time"):
-            add_activity(c["title"], c["url"], c["source"], d["time"],
-                         d.get("mode"), d.get("deadline"), d.get("end"),
-                         c.get("cover"))
+        if not d:
+            continue
+        t, dl = d.get("time"), d.get("deadline")
+        if not (t or dl):
+            continue
+        # 结束日或截止日早于今天即视为过期
+        marks = [x for x in ((d.get("end") or "")[:10], d.get("deadline_date") or "") if x]
+        if marks and min(marks) < today:
+            continue
+        add_activity(c["title"], c["url"], c["source"], t or dl,
+                     d.get("mode"), dl, d.get("end"), c.get("cover"),
+                     d.get("deadline_date"))
 
     # 收藏的公众号文章：自动抓标题与时间，有明确时间的一并进入活动区
     saved = read_links()
