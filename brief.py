@@ -38,6 +38,21 @@ NOTICE_RE = re.compile(
     r"查处|消防安全|商保"
 )
 
+NOTICE_CATS = [
+    ("后勤与校园运行", r"停餐|撤场|闭店|关闭|调整|放假|商铺|校门|快线"),
+    ("公示与名单", r"公示|获奖名单|中奖结果|赛果|名单公布"),
+    ("招聘与实习", r"招聘|诚聘|人才引进|校招|实习生"),
+    ("教务与事务", r"免修|认定|报销|工资发放|缴费|商保|体育课程|勤工助学|奖学金"),
+    ("安全与健康", r"消防|查处|接种|疫苗|心理|注意事项"),
+]
+
+
+def notice_category(title):
+    for cat, pat in NOTICE_CATS:
+        if re.search(pat, title):
+            return cat
+    return "其他通知"
+
 # 只在含活动语境的行里识别明确时间，避开页脚发布日期
 TIME_RE = re.compile(
     r"(20\d{2}\s*[-年/.]\s*\d{1,2}\s*[-月/.]\s*(?:\d{1,2}\s*日?|(?:上|中|下)旬)"
@@ -661,6 +676,13 @@ border:1px solid var(--line);background:#eef3f9}
 .count-hint{color:var(--sub);font-size:12px;margin:0 0 2px}
 .notice-row a{display:block;font-size:13px;font-weight:550}
 .notice-row .date{display:block;font-size:11px;color:var(--sub);margin-top:1px}
+.notice-group{margin-bottom:6px}
+.notice-cat{width:100%;display:flex;align-items:center;justify-content:space-between;
+border:1px solid var(--line);background:#f8fafc;border-radius:10px;padding:8px 12px;
+font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inherit;text-align:left}
+.notice-cat:hover,.notice-cat.open{border-color:var(--accent);color:var(--accent)}
+.notice-cat .cat-num{font-size:11px;font-weight:500;color:var(--sub)}
+.notice-list{padding:4px 2px 2px}
 </style></head><body><div class="wrap">
 <header>
 <h1>天大 · 每日校园活动</h1>
@@ -747,34 +769,74 @@ border:1px solid var(--line);background:#eef3f9}
 
     notices = notices or []
     if notices:
-        def notice_line(it):
-            return ('<li class="notice-row">'
+        groups = {}
+        for it in notices:
+            groups.setdefault(notice_category(it["title"]), []).append(it)
+        cat_order = [c for c, _ in NOTICE_CATS] + ["其他通知"]
+        group_html = []
+        for cat in cat_order:
+            items = groups.get(cat)
+            if not items:
+                continue
+            lines = []
+            for it in items:
+                search = (it["title"] + " " + (it.get("source") or "")).lower()
+                lines.append(
+                    '<li class="notice-row" data-search="%s">'
                     '<a href="%s" target="_blank" rel="noopener">%s</a>'
                     '<span class="date">%s · %s</span></li>'
-                    % (esc(it["url"]), esc(it["title"]),
-                       esc(it.get("date") or ""),
-                       esc(it.get("source") or "")))
-        shown = 12
-        first = "".join(notice_line(it) for it in notices[:shown])
-        rest = "".join(notice_line(it) for it in notices[shown:])
-        extra = ""
-        if rest:
-            extra = ('<div id="moreNotices" style="display:none"><ul>%s</ul></div>'
-                     '<button class="chip" id="toggleNotices" style="margin-top:6px">展开其余 %d 条</button>'
-                     % (rest, len(notices) - shown))
+                    % (esc(search), esc(it["url"]), esc(it["title"]),
+                       esc(it.get("date") or ""), esc(it.get("source") or ""))
+                )
+            group_html.append(
+                '<div class="notice-group"><button class="notice-cat" type="button">'
+                '%s<span class="cat-num">%d 条</span></button>'
+                '<ul class="notice-list" style="display:none">%s</ul></div>'
+                % (esc(cat), len(items), "".join(lines))
+            )
         parts.append(
             '<div class="card"><h2><span class="dot" style="background:var(--purple)"></span>'
-            '校园通知（%d）</h2><ul>%s</ul>%s'
+            '校园通知（%d）</h2>'
+            '<div class="toolbar"><input id="noticeSearch" type="search" placeholder="搜索通知标题或公众号…"></div>'
+            '<p class="count-hint" id="noticeCount">共 %d 条 · 点击分类展开</p>'
+            '<div id="noticeGroups">%s</div>'
+            '<div id="noticeNone" class="empty" style="display:none">没有匹配的通知</div>'
             '<p class="count-hint" style="margin-top:8px">行政告知、公示与岗位招聘，不占活动区；'
             '需报名或参与的活动见上方。</p></div>'
-            % (len(notices), first, extra)
+            % (len(notices), len(notices), "".join(group_html))
         )
-        if rest:
-            parts.append("""<script>
-(function(){var b=document.getElementById('toggleNotices'),m=document.getElementById('moreNotices');
-b.addEventListener('click',function(){var open=m.style.display!=='none';m.style.display=open?'none':'block';
-b.textContent=open?'展开其余 %d 条':'收起';});})();
-</script>""" % (len(notices) - shown))
+        parts.append("""<script>
+(function(){
+  var TOTAL=%d, box=document.getElementById('noticeGroups');
+  var groups=[].slice.call(box.querySelectorAll('.notice-group'));
+  var input=document.getElementById('noticeSearch');
+  function setOpen(g,open){
+    g.querySelector('.notice-list').style.display=open?'block':'none';
+    g.querySelector('.notice-cat').classList.toggle('open',open);
+  }
+  groups.forEach(function(g){
+    g.querySelector('.notice-cat').addEventListener('click',function(){
+      setOpen(g,g.querySelector('.notice-list').style.display==='none');
+    });
+  });
+  function apply(){
+    var q=(input.value||'').trim().toLowerCase(),n=0;
+    groups.forEach(function(g){
+      var rows=[].slice.call(g.querySelectorAll('.notice-row')),m=0;
+      rows.forEach(function(r){
+        var ok=!q||r.dataset.search.indexOf(q)>=0;
+        r.style.display=ok?'':'none'; if(ok){m++;n++;}
+      });
+      g.style.display=m?'':'none';
+      if(q&&m) setOpen(g,true); else if(!q) setOpen(g,false);
+    });
+    document.getElementById('noticeCount').textContent=
+      q?('当前显示 '+n+' / '+TOTAL+' 条通知'):('共 '+TOTAL+' 条 · 点击分类展开');
+    document.getElementById('noticeNone').style.display=n?'none':'block';
+  }
+  input.addEventListener('input',apply); apply();
+})();
+</script>""" % len(notices))
 
     parts.append('<div class="card"><h2><span class="dot" style="background:var(--accent2)"></span>arXiv 前沿</h2>')
     if papers:
