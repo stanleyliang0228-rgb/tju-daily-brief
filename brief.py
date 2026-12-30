@@ -1203,8 +1203,7 @@ function renderList(){
     var head=selected?'':'<div class="day-title">'+d.slice(5).replace('-','月')+'日</div>';
     return head+groups[d].map(function(e){
       var isDl=e.kind==='dl', tag='';
-      if(isDl){ tag='<span class="dl_tag">截止时间'+(e.t?' '+esc(e.t):'')+'</span>'; }
-      else if(e.t){ tag='<span class="tag">活动时间 '+esc(e.t)+'</span>'; }
+      if(e.t){ tag='<span class="'+(isDl?'dl_tag':'tag')+'">'+(isDl?'截止时间 ':'活动时间 ')+esc(e.t)+'</span>'; }
       return '<div class="ev"><div class="meta">'+tag+
         '<span class="src_tag">'+esc(e.source)+'</span>'+
         '</div>'+
