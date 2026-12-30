@@ -1117,20 +1117,15 @@ font-size:13px;color:var(--ink);cursor:pointer}
 .cal-nav button:hover{border-color:var(--accent);color:var(--accent)}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
 .wd{text-align:center;font-size:11px;color:var(--sub);padding:4px 0;font-weight:700}
-.cell{position:relative;min-height:64px;border:1px solid var(--line);border-radius:10px;
-padding:6px 7px;background:#fff;cursor:default;transition:.15s}
+.cell{position:relative;display:flex;align-items:center;justify-content:center;
+min-height:44px;border:1px solid var(--line);border-radius:10px;background:#fff;
+cursor:default;transition:.15s}
 .cell.empty{border:none;background:transparent}
-.cell.has{cursor:pointer;border-color:#bcd6f7;background:#f7fbff}
+.cell .d{font-size:13px;font-weight:600;width:26px;height:26px;line-height:26px;text-align:center}
+.cell.has{cursor:pointer;border-color:#9cc3f5;background:#e8f1ff}
+.cell.has .d{color:var(--accent);font-weight:800}
 .cell.has:hover{border-color:var(--accent);transform:translateY(-1px)}
 .cell.sel{border-color:var(--accent);box-shadow:0 0 0 2px rgba(22,104,220,.18)}
-.cell.today .d{background:var(--accent);color:#fff;border-radius:50%}
-.cell .d{display:inline-block;font-size:12px;font-weight:650;width:22px;height:22px;
-line-height:22px;text-align:center}
-.cell .dots{display:flex;gap:3px;flex-wrap:wrap;margin-top:3px}
-.cell .dots i{width:6px;height:6px;border-radius:50%;background:var(--orange)}
-.cell .dots i.dl{background:#c0392b}
-.cell .mini{font-size:10px;color:var(--accent);margin-top:2px;overflow:hidden;
-text-overflow:ellipsis;white-space:nowrap}
 .ev{padding:10px 2px;border-bottom:1px dashed var(--line)}
 .ev:last-child{border-bottom:none}
 .ev .meta{margin-bottom:3px}
@@ -1159,7 +1154,7 @@ text-overflow:ellipsis;white-space:nowrap}
 <h2 id="listTitle">本月活动</h2>
 <div id="eventList"></div>
 </div>
-<footer>红点＝截止日期　橙点＝活动日期</footer>
+<footer>蓝色日期为有活动的日子，点击查看</footer>
 </div>
 <script>
 var EVENTS = __EVENTS__;
@@ -1175,13 +1170,12 @@ function renderCal(){
   });
   var first=new Date(state.y, state.m-1, 1).getDay(); var offset=(first+6)%7;
   var days=new Date(state.y, state.m, 0).getDate();
-  var todayStr='__TODAY__';
   for(var i=0;i<offset;i++){var b=document.createElement('div');b.className='cell empty';cal.appendChild(b);}
   for(var d=1; d<=days; d++){
     var ds=ym()+'-'+pad(d); var evs=evOn(ds);
     var c=document.createElement('div');
-    c.className='cell'+(evs.length?' has':'')+(ds===todayStr?' today':'')+(ds===selected?' sel':'');
-    c.innerHTML='<span class="d">'+d+'</span>'+(evs.length?'<div class="dots">'+evs.slice(0,4).map(function(e){return '<i class="'+(e.kind==='dl'?'dl':'')+'"></i>';}).join('')+'</div><div class="mini">'+evs[0].title.replace(/</g,'&lt;').slice(0,8)+'</div>':'');
+    c.className='cell'+(evs.length?' has':'')+(ds===selected?' sel':'');
+    c.innerHTML='<span class="d">'+d+'</span>';
     if(evs.length){(function(day){c.addEventListener('click',function(){selected=day;renderCal();renderList();});})(ds);}
     cal.appendChild(c);
   }
@@ -1219,7 +1213,6 @@ renderCal(); renderList();
     page = (page.replace("__CSS__", COMMON_CSS).replace("__NOCACHE__", NOCACHE_META).replace("__V__", generated.replace(" ", "-").replace(":", ""))
                 .replace("__GENERATED__", esc(generated))
                 .replace("__EVENTS__", ev_json)
-                .replace("__TODAY__", str(today))
                 .replace("__INIT_Y__", initial[:4])
                 .replace("__INIT_M__", str(int(initial[5:7]))))
     return page
