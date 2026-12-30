@@ -55,15 +55,30 @@ def notice_category(title):
 
 # 只在含活动语境的行里识别明确时间，避开页脚发布日期
 TIME_RE = re.compile(
-    r"(20\d{2}\s*[-年/.]\s*\d{1,2}\s*[-月/.]\s*(?:\d{1,2}\s*日?|(?:上|中|下)旬)"
+    r"(20\d{2}\s*[-年/.]\s*\d{1,2}\s*[-月/.]\s*(?:\d{1,2}\s*日?|[上中下]{1,2}旬)"
     r"(?:\s*(?:凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|晚间|夜间)?\s*\d{1,2}\s*[:：]\s*\d{2}"
     r"(?:\s*[-~至到]\s*\d{1,2}\s*[:：]\s*\d{2})?)?"
-    r"|\d{1,2}\s*月\s*(?:\d{1,2}\s*日|(?:上|中|下)旬)\s*(?:周[一二三四五六日天])?"
+    r"|\d{1,2}\s*月\s*(?:\d{1,2}\s*日|[上中下]{1,2}旬)\s*(?:周[一二三四五六日天])?"
     r"(?:\s*(?:凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|晚间|夜间)?\s*\d{1,2}\s*[:：]\s*\d{2}"
     r"(?:\s*[-~至到]\s*\d{1,2}\s*[:：]\s*\d{2})?)?"
     r"|(?:周|星期)[一二三四五六日天]\s*(?:上午|下午|晚上)?\s*"
     r"\d{1,2}\s*[:：]\s*\d{2}"
     r"|\d{1,2}\s*[:：]\s*\d{2}\s*[-~至到]\s*\d{1,2}\s*[:：]\s*\d{2})"
+)
+# 「A 至 B」时间段：如「2027年1月28日—2月1日」「2027年1月中上旬至2月19日」「1月25日—28日」
+_XUN_PAT = r"[上中下]{1,2}旬"
+_DATE_PAT = (
+    r"(?:20\d{2}\s*[-年/.]\s*\d{1,2}\s*[-月/.]\s*(?:\d{1,2}\s*日?|" + _XUN_PAT + r")"
+    r"|\d{1,2}\s*月\s*(?:\d{1,2}\s*日|" + _XUN_PAT + r")\s*(?:周[一二三四五六日天])?)"
+)
+_CLK_PAT = (
+    r"(?:凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|晚间|夜间)?\s*"
+    r"\d{1,2}\s*[:：]\s*\d{2}(?:\s*[-~至到]\s*\d{1,2}\s*[:：]\s*\d{2})?"
+)
+DATE_RANGE_RE = re.compile(
+    r"(?P<a>" + _DATE_PAT + r"(?:\s*" + _CLK_PAT + r")?)"
+    r"\s*(?P<sep>至|到|—|–|―|~|～|-)\s*"
+    r"(?P<b>(?:" + _DATE_PAT + r"|\d{1,2}\s*[日号])(?:\s*" + _CLK_PAT + r")?)"
 )
 TIME_CONTEXT = re.compile(
     r"时间|举办|活动|讲座|报告|宣讲|开始|地点|线上|线下|会议|直播|"
@@ -119,6 +134,15 @@ def _time_slot(label):
     """从展示时间文本中取当日分钟数（没有时刻按当天最后计）。"""
     m = re.search(r"(\d{1,2})\s*[:：]\s*(\d{2})", label or "")
     return int(m.group(1)) * 60 + int(m.group(2)) if m else 24 * 60
+
+
+def _time_text(label):
+    """从展示时间文本中取具体时刻（如 15:00-16:30 / 23:59）；没有具体时刻返回空串。"""
+    m = re.search(
+        r"(?:凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|晚间|夜间)?\s*"
+        r"\d{1,2}\s*[:：]\s*\d{2}(?:\s*[-~至到]\s*\d{1,2}\s*[:：]\s*\d{2})?",
+        label or "")
+    return m.group(0).strip() if m else ""
 
 
 def activity_sort_key(it):
@@ -359,14 +383,22 @@ PAST_WORDS = re.compile(r"成功举办|圆满|落幕|回顾|已结束|顺利举�
 XUN_DAY = {"上": 5, "中": 15, "下": 25}
 
 
+def xun_day(x):
+    """「上/中/下/中上/中下」旬统一折算为该月的一天。"""
+    for ch in ("上", "中", "下"):
+        if ch in x:
+            return XUN_DAY[ch]
+    return 15
+
+
 def parse_date_from_line(line, default_year):
     """从含时间语境的行里提取 (展示时间, 结束日期 date 或 None表示周期性)。"""
     full_dates = re.findall(
         r"(20\d{2})\s*[-年/.]\s*(\d{1,2})\s*[-月/.]\s*(\d{1,2})", line
     )
     md_dates = re.findall(r"(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*日", line)
-    ym_xun = re.findall(r"(20\d{2})\s*年\s*(\d{1,2})\s*月\s*(上|中|下)旬", line)
-    md_xun = re.findall(r"(?<!\d)(\d{1,2})\s*月\s*(上|中|下)旬", line)
+    ym_xun = re.findall(r"(20\d{2})\s*年\s*(\d{1,2})\s*月\s*([上中下]{1,2})旬", line)
+    md_xun = re.findall(r"(?<!\d)(\d{1,2})\s*月\s*([上中下]{1,2})旬", line)
     slash_dates = re.findall(r"(?<!\d)(\d{1,2})\s*[-/.]\s*(\d{1,2})(?!\d)", line)
     years = [int(y) for y in re.findall(r"(20\d{2})", line)]
     year = years[0] if years else default_year
@@ -378,7 +410,7 @@ def parse_date_from_line(line, default_year):
             pass
     for y, m, x in ym_xun:
         try:
-            parsed.append((datetime.date(int(y), int(m), XUN_DAY[x]),
+            parsed.append((datetime.date(int(y), int(m), xun_day(x)),
                            "%s年%d月%s旬" % (y, int(m), x)))
         except ValueError:
             pass
@@ -391,7 +423,7 @@ def parse_date_from_line(line, default_year):
         if any(int(m) == int(ym[1]) and x == ym[2] for ym in ym_xun):
             continue
         try:
-            parsed.append((datetime.date(year, int(m), XUN_DAY[x]), "%d月%s旬" % (int(m), x)))
+            parsed.append((datetime.date(year, int(m), xun_day(x)), "%d月%s旬" % (int(m), x)))
         except ValueError:
             pass
     if not full_dates and not md_dates and not ym_xun and not md_xun:
@@ -406,6 +438,48 @@ def parse_date_from_line(line, default_year):
     if full_dates and display.startswith("%s年" % year) is False:
         display = "%s年%s" % (end_date.year, display)
     return display, end_date
+
+
+def parse_date_range(m, default_year):
+    """解析「A 至/到/— B」时间段，返回 (展示文本, 开始日期, 结束日期, 结束展示)。"""
+    a, b = m.group("a"), m.group("b")
+    pa = parse_date_from_line(a, default_year)
+    if not pa:
+        return None
+    a_date = pa[1]
+    pb = parse_date_from_line(b, a_date.year)
+    if pb:
+        end_disp, b_date = pb
+    else:
+        md = re.search(r"(\d{1,2})\s*[日号]", b)
+        if not md:
+            return None
+        try:
+            b_date = datetime.date(a_date.year, a_date.month, int(md.group(1)))
+        except ValueError:
+            return None
+        end_disp = "%d年%d月%d日" % (b_date.year, b_date.month, b_date.day)
+    mt = re.search(_CLK_PAT, b)
+    if mt and mt.group(0).strip():
+        end_disp = end_disp + " " + mt.group(0).strip()
+    else:
+        mt2 = re.search(
+            r"((?:凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|晚间|夜间)?\s*"
+            r"\d{1,2}\s*[时点](?:\s*\d{1,2}\s*分)?)", b)
+        if mt2 and mt2.group(0).strip():
+            end_disp = end_disp + " " + mt2.group(0).strip()
+    if b_date < a_date:
+        # 跨年写法（如「12月30日至1月5日」）：结束日期顺延到下一年
+        try:
+            b_date = b_date.replace(year=b_date.year + 1)
+        except ValueError:
+            return None
+        if "年" not in end_disp:
+            end_disp = "%d年%s" % (b_date.year, end_disp)
+    disp = re.sub(r"\s+", " ", m.group(0)).strip()
+    disp = re.sub(r"(?<=\d)\s+(?=[年月日号旬])", "", disp)
+    disp = re.sub(r"(?<=[年月])\s+(?=\d)", "", disp)
+    return disp, a_date, b_date, end_disp
 
 
 def parse_event_from_raw(raw):
@@ -425,16 +499,55 @@ def parse_event_from_raw(raw):
     far_limit = today + datetime.timedelta(days=365)
 
     candidates = []
-    dl_by_line = {}
+    dl_cands = []
     line_ctx = [bool(TIME_CONTEXT.search(ln)) for ln in lines]
     for idx, line in enumerate(lines):
         if not line or len(line) > 400 or NOISE.search(line):
             continue
-        # 扫描行内所有时间点，逐个按就近语境判定是「截止」还是「活动时间」
+        # 先识别「A 至 B」时间段：区间整体算一个候选，区间内日期不再拆成单点
+        range_spans = []
+        for rm in DATE_RANGE_RE.finditer(line):
+            rr = parse_date_range(rm, default_year)
+            if not rr:
+                continue
+            display, start_date, end_date, end_display = rr
+            if end_date < today or end_date > far_limit:
+                continue
+            pre = line[max(0, rm.start() - 12):rm.start()]
+            post = line[rm.end():rm.end() + 12]
+            if DEADLINE_NEAR.search(pre) or DEADLINE_NEAR.search(post):
+                kind = "deadline"
+            elif EVENT_NEAR.search(pre) or EVENT_NEAR.search(post):
+                kind = "event"
+            elif DEADLINE_CTX.search(line):
+                kind = "deadline"
+            elif TIME_CONTEXT.search(pre) or TIME_CONTEXT.search(line):
+                kind = "event"
+            else:
+                kind = "unknown"
+                lo = max(0, idx - 2)
+                hi = min(len(lines), idx + 3)
+                if not any(line_ctx[lo:hi]):
+                    continue
+            range_spans.append((rm.start(), rm.end()))
+            if kind == "deadline":
+                dl_cands.append((end_date, end_display))
+                continue
+            score = 0
+            if "时间" not in line:
+                score += 1
+            if re.search(r"报名|截止|提交|领取", line):
+                score += 1
+            if kind == "unknown":
+                score += 2
+            candidates.append((score, end_date, display, end_date, start_date))
+        # 再扫描行内其余独立的时间点，逐个按就近语境判定是「截止」还是「活动时间」
         for m in TIME_RE.finditer(line):
+            if any(s <= m.start() < e for s, e in range_spans):
+                continue
             t = m.group(0).strip()
             if not re.search(
-                r"\d{1,2}\s*月\s*(?:\d{1,2}\s*日|(?:上|中|下)旬)"
+                r"\d{1,2}\s*月\s*(?:\d{1,2}\s*日|[上中下]{1,2}旬)"
                 r"|\d{1,2}\s*[-/.]\s*\d{1,2}|周[一二三四五六日天]",
                 t,
             ):
@@ -464,6 +577,7 @@ def parse_event_from_raw(raw):
                 r"\d{1,2}\s*[:：]\s*\d{2}(?:\s*[-~至到]\s*\d{1,2}\s*[:：]\s*\d{2})?)", t)
             if tm_part and tm_part.group(1) not in display:
                 display = display + " " + tm_part.group(1)
+            display = re.sub(r"\s+", " ", display).strip()
             pre = line[max(0, m.start() - 12):m.start()]
             post = line[m.end():m.end() + 12]
             if DEADLINE_NEAR.search(pre) or DEADLINE_NEAR.search(post):
@@ -482,16 +596,13 @@ def parse_event_from_raw(raw):
                     continue
             if kind == "deadline":
                 if end_date is not None:
-                    # 同一行内多个截止（如「12月27日至1月2日」）取最晚；
-                    # 跨行多个批次（如每批次各有一个申请截止）再取最早的
-                    prev = dl_by_line.get(idx)
-                    if prev is None or end_date > prev[0]:
-                        dl_by_line[idx] = (end_date, display)
+                    # 多个截止（多批次、多行）一律取最早的那个
+                    dl_cands.append((end_date, display))
                 continue
             score = 0
             if "时间" not in line:
                 score += 1
-            if re.search(r"报名|截止|提交", line):
+            if re.search(r"报名|截止|提交|领取", line):
                 score += 1
             if kind == "unknown":
                 score += 2  # 语境不明确，优先级低
@@ -499,19 +610,52 @@ def parse_event_from_raw(raw):
                 score += 2
             elif end_date > far_limit:
                 score += 10  # 超过一年的日期大概率是笔误或长期有效
-            candidates.append((score, end_date or datetime.date.max, display, end_date))
+            candidates.append((score, end_date or datetime.date.max, display, end_date,
+                               end_date))
 
-    if not candidates and not dl_by_line:
+    if not candidates and not dl_cands:
         # 正文抓到了，但没有明确时间（返回空结果而非 None，便于缓存、不重复抓取）
         return {"time": None, "mode": None, "deadline": None,
                 "end": None, "deadline_date": None}
-    # 截止时间：跨行时取最早的一个（最紧急的那个批次）
+    # 截止时间：多个批次时取最早的一个（最紧急的那个批次）
     deadline = deadline_date = None
-    if dl_by_line:
-        deadline_date, deadline = sorted(dl_by_line.values(), key=lambda x: x[0])[0]
+    if dl_cands:
+        deadline_date, deadline = min(dl_cands, key=lambda x: x[0])
     if candidates:
         candidates.sort(key=lambda x: (x[0], -x[1].toordinal()))
-        _, _, display, end_date = candidates[0]
+        best_score = candidates[0][0]
+        top = []
+        for c in candidates:
+            if c[0] == best_score and all(c[2] != t[2] for t in top):
+                top.append(c)
+        if len(top) > 1:
+            # 一篇文章有多个互不包含的活动时间段（多批次）时，全部列出；
+            # 被更长区间覆盖的单个日期不再重复单列
+            def _span(c):
+                return (c[4], c[3] or c[1])
+            kept = []
+            for c in top:
+                s, e = _span(c)
+                covered = False
+                for o in top:
+                    if o is c:
+                        continue
+                    os_, oe = _span(o)
+                    if None in (s, e, os_, oe):
+                        continue
+                    if os_ <= s and e <= oe and (os_, oe) != (s, e):
+                        covered = True
+                        break
+                if not covered:
+                    kept.append(c)
+            if not kept:
+                kept = top[:1]
+            kept.sort(key=lambda c: (_span(c)[0] or c[1], _span(c)[1] or c[1]))
+            display = "；".join(c[2] for c in kept)
+            ends = [c[3] for c in kept if c[3]]
+            end_date = max(ends) if ends else None
+        else:
+            _, _, display, end_date, _ = candidates[0]
     else:
         # 只有截止时间：活动以截止时间为准
         display, end_date = deadline, deadline_date
@@ -751,22 +895,26 @@ font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inher
         parts.append('<div id="actList"><ul>')
         for it in sorted_acts:
             cat = classify_activity(it["title"])
-            # 有截止时间时只显示截止时间，否则显示活动时间
-            deadline = it.get("deadline")
-            label = deadline or it.get("time") or ""
-            ltag = "dl_tag" if deadline else "tag"
-            lprefix = "截止 " if deadline else ""
+            # 活动时间完整列出（时间段保留起止），有截止时间再单独标出最早截止
+            deadline = it.get("deadline") or ""
+            time_txt = it.get("time") or ""
+            if deadline and time_txt == deadline:
+                time_txt = ""
+            tags = []
+            if time_txt:
+                tags.append('<span class="tag">%s</span>' % esc(time_txt))
+            if deadline:
+                tags.append('<span class="dl_tag">截止 %s</span>' % esc(deadline))
             thumb = ('<img class="thumb" src="%s" loading="lazy" alt="" onerror="this.remove()">'
                      % esc(it["cover"])) if it.get("cover") else ""
             search = (it["title"] + " " + it["source"]).lower()
             parts.append(
                 '<li class="act-card" data-cat="%s" data-search="%s">%s'
                 '<div class="body">'
-                '<div class="meta"><span class="%s">%s%s</span>'
+                '<div class="meta">%s'
                 '<span class="src_tag">%s</span></div>'
                 '<a class="act_title" href="%s" target="_blank" rel="noopener">%s</a></div></li>'
-                % (esc(cat), esc(search), thumb,
-                   ltag, esc(lprefix), esc(label), esc(it["source"]),
+                % (esc(cat), esc(search), thumb, "".join(tags), esc(it["source"]),
                    esc(it["url"]), esc(it["title"]))
             )
         parts.append("</ul></div>")
@@ -903,6 +1051,7 @@ def render_calendar_page(activities, generated, mp_count=0):
             "time": it["time"], "mode": it["mode"],
             "deadline": it.get("deadline") or "", "url": it["url"],
             "slot": _time_slot(it.get("deadline") or it.get("time") or ""),
+            "t": _time_text(it.get("deadline") or it.get("time") or ""),
         })
     events.sort(key=lambda e: (e["date"], e["slot"], e["title"]))
     today = datetime.datetime.now(CST).date()
@@ -997,9 +1146,6 @@ function renderCal(){
   for(var j=0;j<tail;j++){var e=document.createElement('div');e.className='cell empty';cal.appendChild(e);}
 }
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
-function shortTime(t){
-  return String(t||'').replace(/^\\s*\\d{1,2}月\\d{1,2}日?\\s*/,'').replace(/^\\s*\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}\\s*/,'').replace(/^\\s*\\d{1,2}[-.]\\d{1,2}\\s*/,'').trim();
-}
 function renderList(){
   var box=document.getElementById('eventList'), title=document.getElementById('listTitle');
   var arr, t;
@@ -1013,8 +1159,7 @@ function renderList(){
   box.innerHTML=order.map(function(d){
     var head=selected?'':'<div class="day-title">'+d.slice(5).replace('-','月')+'日</div>';
     return head+groups[d].map(function(e){
-      var raw=e.deadline||e.time||'', tm=shortTime(raw);
-      return '<div class="ev"><div class="meta">'+(raw?'<span class="tag">'+esc(tm||raw)+'</span>':'')+
+      return '<div class="ev"><div class="meta">'+(e.t?'<span class="tag">'+esc(e.t)+'</span>':'')+
         '<span class="mode_tag">'+esc(e.mode)+'</span><span class="src_tag">'+esc(e.source)+'</span>'+
         '</div>'+
         '<a class="act_title" href="'+esc(e.url)+'" target="_blank" rel="noopener">'+esc(e.title)+'</a></div>';
