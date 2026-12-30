@@ -76,22 +76,33 @@ DEADLINE_CTX = re.compile(
     r"作品提交|即日起至|报名截止|征稿"
 )
 
+# 分类按「具体词加权评分」判定，避免泛词（活动/报名）把不同性质活动吸进兜底类
 CATEGORY_RULES = [
-    ("学术讲座与论坛", ["讲座", "讲堂", "论坛", "报告会", "学术", "研讨", "沙龙", "公开课", "讲坛", "科学家", "教授"]),
-    ("竞赛与创新创业", ["竞赛", "大赛", "挑战杯", "双创", "创新创业", "科创", "训练营", "项目实践", "黑客松", "hackathon"]),
-    ("文艺演出与娱乐", ["音乐会", "演出", "相声", "话剧", "合唱", "音乐节", "放映", "电影", "晚会", "阿卡贝拉", "口琴", "吉他", "舞蹈", "歌会", "音赏", "读书会", "书展"]),
-    ("志愿与公益活动", ["志愿", "公益", "献血", "支教", "助学", "爱心", "服务队", "招募志愿者"]),
-    ("招聘与就业宣讲", ["招聘", "双选会", "宣讲会", "校招", "实习", "选调", "就业", "求职"]),
-    ("体育与社团活动", ["体育", "运动会", "球赛", "篮球", "足球", "羽毛球", "社团", "招新", "纳新", "团校"]),
-    ("展览与其他活动", ["展览", "展演", "活动", "报名", "征集", "预告", "开放日", "体验"]),
+    ("学术与科研", ["讲座", "讲堂", "论坛", "报告会", "学术", "研讨", "沙龙", "公开课", "讲坛",
+                 "科学家", "教授", "实验室开放", "冬令营", "研学", "科研", "学术训练"]),
+    ("竞赛与创新创业", ["竞赛", "大赛", "挑战杯", "双创", "创新创业", "科创", "训练营", "项目实践",
+                    "黑客松", "hackathon", "大创", "项目申报", "征稿", "征集", "评选"]),
+    ("文艺与文化", ["音乐会", "演出", "相声", "话剧", "合唱", "音乐节", "放映", "电影", "晚会",
+                 "阿卡贝拉", "口琴", "吉他", "舞蹈", "歌会", "音赏", "读书会", "书展",
+                 "展览", "展演", "诗文"]),
+    ("社会实践与志愿公益", ["社会实践", "实践队", "志愿", "公益", "献血", "支教", "助学", "爱心",
+                      "服务队", "回校看老师", "三下乡", "寒假实践", "暑期实践", "做实践"]),
+    ("实习就业与招聘", ["实习", "招聘", "双选会", "宣讲会", "校招", "选调", "就业", "求职", "扬帆计划"]),
+    ("体育与社团", ["体育", "运动会", "球赛", "篮球", "足球", "羽毛球", "社团", "招新", "纳新", "团校"]),
+    ("其他校园活动", []),
 ]
 
 
 def classify_activity(title):
+    t = title.lower()
+    best, best_score = "其他校园活动", 0
     for name, keywords in CATEGORY_RULES:
-        if any(k.lower() in title.lower() for k in keywords):
-            return name
-    return "其他校园活动"
+        if not keywords:
+            continue
+        score = sum(2 if len(k) >= 3 else 1 for k in keywords if k.lower() in t)
+        if score > best_score:
+            best, best_score = name, score
+    return best
 
 ARXIV_QUERY = (
     'all:"flexible electronics" OR all:"wearable sensor" '
@@ -715,7 +726,6 @@ font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inher
         parts.append('<div id="actList">')
         for cat, items in ordered:
             parts.append('<div class="cat-block" data-cat="%s">' % esc(cat))
-            parts.append('<div class="src">%s（%d）</div>' % (esc(cat), len(items)))
             parts.append("<ul>")
             for it in items:
                 dl = ('<span class="dl_tag">截止 %s</span>' % esc(it["deadline"])) if it.get("deadline") else ""
