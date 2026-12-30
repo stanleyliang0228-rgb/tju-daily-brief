@@ -1090,7 +1090,7 @@ def render_calendar_page(activities, generated, mp_count=0):
             continue
         events.append({
             "date": date, "title": it["title"], "source": it["source"],
-            "time": it["time"], "mode": it["mode"],
+            "time": it["time"], "kind": "dl" if it.get("deadline") else "ev",
             "deadline": it.get("deadline") or "", "url": it["url"],
             "slot": _time_slot(it.get("deadline") or it.get("time") or ""),
             "t": _time_text(it.get("deadline") or it.get("time") or ""),
@@ -1128,6 +1128,7 @@ padding:6px 7px;background:#fff;cursor:default;transition:.15s}
 line-height:22px;text-align:center}
 .cell .dots{display:flex;gap:3px;flex-wrap:wrap;margin-top:3px}
 .cell .dots i{width:6px;height:6px;border-radius:50%;background:var(--orange)}
+.cell .dots i.dl{background:#c0392b}
 .cell .mini{font-size:10px;color:var(--accent);margin-top:2px;overflow:hidden;
 text-overflow:ellipsis;white-space:nowrap}
 .ev{padding:10px 2px;border-bottom:1px dashed var(--line)}
@@ -1158,7 +1159,7 @@ text-overflow:ellipsis;white-space:nowrap}
 <h2 id="listTitle">本月活动</h2>
 <div id="eventList"></div>
 </div>
-<footer>日期取截止时间</footer>
+<footer>红点＝截止日期　橙点＝活动日期</footer>
 </div>
 <script>
 var EVENTS = __EVENTS__;
@@ -1180,7 +1181,7 @@ function renderCal(){
     var ds=ym()+'-'+pad(d); var evs=evOn(ds);
     var c=document.createElement('div');
     c.className='cell'+(evs.length?' has':'')+(ds===todayStr?' today':'')+(ds===selected?' sel':'');
-    c.innerHTML='<span class="d">'+d+'</span>'+(evs.length?'<div class="dots">'+'<i></i>'.repeat(Math.min(evs.length,4))+'</div><div class="mini">'+evs[0].title.replace(/</g,'&lt;').slice(0,8)+'</div>':'');
+    c.innerHTML='<span class="d">'+d+'</span>'+(evs.length?'<div class="dots">'+evs.slice(0,4).map(function(e){return '<i class="'+(e.kind==='dl'?'dl':'')+'"></i>';}).join('')+'</div><div class="mini">'+evs[0].title.replace(/</g,'&lt;').slice(0,8)+'</div>':'');
     if(evs.length){(function(day){c.addEventListener('click',function(){selected=day;renderCal();renderList();});})(ds);}
     cal.appendChild(c);
   }
@@ -1201,8 +1202,10 @@ function renderList(){
   box.innerHTML=order.map(function(d){
     var head=selected?'':'<div class="day-title">'+d.slice(5).replace('-','月')+'日</div>';
     return head+groups[d].map(function(e){
-      return '<div class="ev"><div class="meta">'+(e.t?'<span class="tag">'+esc(e.t)+'</span>':'')+
-        '<span class="mode_tag">'+esc(e.mode)+'</span><span class="src_tag">'+esc(e.source)+'</span>'+
+      var isDl=e.kind==='dl';
+      var tag='<span class="'+(isDl?'dl_tag':'tag')+'">'+(isDl?'截止时间':'活动时间')+(e.t?' '+esc(e.t):'')+'</span>';
+      return '<div class="ev"><div class="meta">'+tag+
+        '<span class="src_tag">'+esc(e.source)+'</span>'+
         '</div>'+
         '<a class="act_title" href="'+esc(e.url)+'" target="_blank" rel="noopener">'+esc(e.title)+'</a></div>';
     }).join('');
