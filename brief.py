@@ -882,10 +882,17 @@ font-weight:600;padding:4px 10px;border-radius:999px;cursor:pointer;transition:.
 .chip:hover{border-color:#c9dcf7;color:var(--accent)}
 .chip.active{background:var(--accent);border-color:var(--accent);color:#fff}
 .act-card{display:flex;gap:11px;align-items:flex-start;padding:11px 2px}
-.act-card .thumb{width:58px;height:58px;border-radius:10px;object-fit:cover;flex:none;
-border:1px solid var(--line);background:#eef3f9}
+.act-card .thumbcol{width:72px;flex:none;display:flex;flex-direction:column;align-items:center;gap:4px}
+.act-card .thumbwrap{position:relative;width:58px;height:58px}
+.act-card .thumb{display:block;width:58px;height:58px;border-radius:10px;object-fit:cover;
+border:1px solid var(--line);background:#eef3f9;position:relative;z-index:1}
+.act-card .thumbwrap .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+border-radius:10px;background:#e8f1ff;color:var(--accent);font-size:20px;font-weight:700}
+.act-card .src{width:100%;font-size:10px;line-height:1.3;color:var(--sub);text-align:center;
+word-break:break-all;text-wrap:balance;max-height:26px;overflow:hidden}
 .act-card .body{min-width:0;flex:1}
 .act-card .meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:1px}
+@media(max-width:600px){.act-card .thumbcol{width:64px}.act-card .src{font-size:9px}}
 .count-hint{color:var(--sub);font-size:12px;margin:0 0 2px}
 .notice-row a{display:block;font-size:13px;font-weight:550}
 .notice-row .date{display:block;font-size:11px;color:var(--sub);margin-top:1px}
@@ -936,16 +943,20 @@ font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inher
                 tags.append('<span class="dl_tag">截止 %s</span>' % esc(deadline))
             elif time_txt:
                 tags.append('<span class="tag">%s</span>' % esc(time_txt))
-            thumb = ('<img class="thumb" src="%s" loading="lazy" alt="" onerror="this.remove()">'
-                     % esc(it["cover"])) if it.get("cover") else ""
+            img = ('<img class="thumb" src="%s" loading="lazy" alt="" onerror="this.remove()">'
+                   % esc(it["cover"])) if it.get("cover") else ""
+            src0 = it["source"] or ""
+            ph = esc(src0[:1]) if src0 else "·"
+            left = ('<div class="thumbcol"><div class="thumbwrap">%s<span class="ph">%s</span></div>'
+                    '<div class="src" title="%s">%s</div></div>'
+                    % (img, ph, esc(src0), esc(src0)))
             search = (it["title"] + " " + it["source"]).lower()
             parts.append(
                 '<li class="act-card" data-cat="%s" data-search="%s">%s'
                 '<div class="body">'
-                '<div class="meta">%s'
-                '<span class="src_tag">%s</span></div>'
+                '<div class="meta">%s</div>'
                 '<a class="act_title" href="%s" target="_blank" rel="noopener">%s</a></div></li>'
-                % (esc(cat), esc(search), thumb, "".join(tags), esc(it["source"]),
+                % (esc(cat), esc(search), left, "".join(tags),
                    esc(it["url"]), esc(it["title"]))
             )
         parts.append("</ul></div>")
