@@ -810,7 +810,7 @@ def render(sections, generated, activities=None, mp_count=0, notices=None):
     activities = activities or []
     total = sum(len(items) for _, items in sections)
 
-    # 活动默认按时间从早到晚排（不再按分类成块排列），分类只作筛选芯片
+    # 活动默认按时间从早到晚排（不再按分类成块排列），分类默认折叠在分类标识栏内，展开后点分类筛选
     sorted_acts = sorted(activities, key=activity_sort_key)
     cat_counts = {}
     for it in activities:
@@ -833,7 +833,20 @@ def render(sections, generated, activities=None, mp_count=0, notices=None):
 .toolbar input{flex:1;min-width:200px;padding:9px 12px;border:1px solid var(--line);
 border-radius:10px;background:#fff;color:var(--ink);font-size:13px;outline:none}
 .toolbar input:focus{border-color:var(--accent)}
-.chips{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px}
+.catbar{border:1px solid var(--line);background:#f8fafc;border-radius:10px;margin-bottom:10px;overflow:hidden;transition:border-color .15s}
+.catbar:hover,.catbar.open{border-color:var(--accent)}
+.catbar-btn{width:100%;display:flex;align-items:center;gap:8px;background:none;border:0;cursor:pointer;
+padding:8px 12px;font-family:inherit;font-size:13px;font-weight:600;color:var(--ink);text-align:left}
+.catbar-btn:hover,.catbar.open .catbar-btn{color:var(--accent)}
+.catbar-label{flex:none}
+.catbar-cur{margin-left:auto;font-size:11px;font-weight:600;padding:2px 9px;border-radius:999px;
+color:var(--accent);background:#e8f1ff}
+.catbar-cur.all{color:var(--sub);background:#e9eef5}
+.catbar-arrow{flex:none;width:7px;height:7px;margin:-3px 2px 0 0;border-right:1.6px solid currentColor;
+border-bottom:1.6px solid currentColor;transform:rotate(45deg);transition:transform .15s}
+.catbar.open .catbar-arrow{transform:rotate(-135deg);margin-top:3px}
+.catbar .chips{display:none;gap:7px;flex-wrap:wrap;margin:0;padding:8px 12px 11px;border-top:1px dashed var(--line)}
+.catbar.open .chips{display:flex}
 .chip{border:1px solid var(--line);background:#fff;color:var(--sub);font-size:12px;
 font-weight:600;padding:4px 10px;border-radius:999px;cursor:pointer;transition:.15s}
 .chip:hover{border-color:#c9dcf7;color:var(--accent)}
@@ -886,7 +899,14 @@ font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inher
     )
     if activities:
         parts.append('<div class="toolbar"><input id="actSearch" type="search" placeholder="搜索活动…"></div>')
-        parts.append('<div class="chips" id="chips">%s</div>' % "".join(chips))
+        parts.append(
+            '<div class="catbar" id="catBar">'
+            '<button type="button" class="catbar-btn" id="catToggle" aria-expanded="false" aria-controls="chips">'
+            '<span class="catbar-label">分类</span>'
+            '<span class="catbar-cur all" id="catCur">全部 %d</span>'
+            '<span class="catbar-arrow" aria-hidden="true"></span></button>'
+            '<div class="chips" id="chips">%s</div></div>'
+            % (len(activities), "".join(chips)))
         parts.append('<p class="count-hint" id="actCount" style="display:none"></p>')
         parts.append('<div id="actList"><ul>')
         for it in sorted_acts:
@@ -921,7 +941,10 @@ font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inher
 (function(){
   var cards=[].slice.call(document.querySelectorAll('#actList .act-card'));
   var chips=[].slice.call(document.querySelectorAll('#chips .chip'));
+  var bar=document.getElementById('catBar'), catToggle=document.getElementById('catToggle'),
+      catCur=document.getElementById('catCur');
   var input=document.getElementById('actSearch'), cat='';
+  function setOpen(open){bar.classList.toggle('open',open);catToggle.setAttribute('aria-expanded',open?'true':'false');}
   function apply(){
     var q=(input.value||'').trim().toLowerCase(), n=0;
     cards.forEach(function(c){
@@ -933,10 +956,16 @@ font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inher
     el.textContent='显示 '+n+' / '+cards.length+' 条';
     document.getElementById('noAct').style.display=n?'none':'block';
   }
+  catToggle.addEventListener('click',function(){setOpen(!bar.classList.contains('open'));});
+  document.addEventListener('click',function(e){
+    if(bar.classList.contains('open')&&!bar.contains(e.target))setOpen(false);
+  });
   chips.forEach(function(ch){ch.addEventListener('click',function(){
     chips.forEach(function(x){x.classList.remove('active');});
-    ch.classList.add('active'); cat=ch.dataset.cat||''; apply();
-  });});
+    ch.classList.add('active'); cat=ch.dataset.cat||'';
+    catCur.textContent=ch.textContent; catCur.classList.toggle('all',!cat);
+    setOpen(false); apply();
+  })});
   input.addEventListener('input',apply); apply();
 })();
 </script>""")
