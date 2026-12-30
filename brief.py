@@ -56,10 +56,10 @@ def notice_category(title):
 # 只在含活动语境的行里识别明确时间，避开页脚发布日期
 TIME_RE = re.compile(
     r"(20\d{2}\s*[-年/.]\s*\d{1,2}\s*[-月/.]\s*(?:\d{1,2}\s*日?|(?:上|中|下)旬)"
-    r"(?:\s*(?:上午|下午|晚上)?\s*\d{1,2}\s*[:：]\s*\d{2}"
+    r"(?:\s*(?:凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|晚间|夜间)?\s*\d{1,2}\s*[:：]\s*\d{2}"
     r"(?:\s*[-~至到]\s*\d{1,2}\s*[:：]\s*\d{2})?)?"
     r"|\d{1,2}\s*月\s*(?:\d{1,2}\s*日|(?:上|中|下)旬)\s*(?:周[一二三四五六日天])?"
-    r"(?:\s*(?:上午|下午|晚上)?\s*\d{1,2}\s*[:：]\s*\d{2}"
+    r"(?:\s*(?:凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|晚间|夜间)?\s*\d{1,2}\s*[:：]\s*\d{2}"
     r"(?:\s*[-~至到]\s*\d{1,2}\s*[:：]\s*\d{2})?)?"
     r"|(?:周|星期)[一二三四五六日天]\s*(?:上午|下午|晚上)?\s*"
     r"\d{1,2}\s*[:：]\s*\d{2}"
@@ -74,6 +74,16 @@ NOISE = re.compile(r"发布|供稿|编辑|审核|浏览|点击|版权|更新时�
 DEADLINE_CTX = re.compile(
     r"截止|截至|截稿|报名时间|报名日期|征集时间|提交时间|投稿时间|"
     r"作品提交|即日起至|报名截止|征稿"
+)
+
+# 时间点就近语境：判定该时间是「截止」还是「活动开始」
+DEADLINE_NEAR = re.compile(
+    r"截止|截至|之前|前完成|前提交|前报名|前发送|为止|额满|截稿|"
+    r"deadline|结束报名|停止报名|报名结束|开放报名"
+)
+EVENT_NEAR = re.compile(
+    r"举办|举行|开始|活动时间|活动时间|地点|开场|上映|授课|讲课|"
+    r"比赛|会议|现场|当天|举行地|举行时间|活动于|将于|即将"
 )
 
 # 分类按「具体词加权评分」判定，避免泛词（活动/报名）把不同性质活动吸进兜底类
@@ -384,52 +394,6 @@ def parse_date_from_line(line, default_year):
     return display, end_date
 
 
-def extract_deadline(lines, today, default_year):
-    """提取报名/征集/提交截止时间，返回展示字符串或 None。"""
-    far_limit = today + datetime.timedelta(days=365)
-    cands = []
-    for line in lines:
-        if not line or len(line) > 320 or NOISE.search(line):
-            continue
-        if not DEADLINE_CTX.search(line):
-            continue
-        m = TIME_RE.search(line)
-        if not m:
-            continue
-        t = m.group(0).strip()
-        if not re.search(
-            r"\d{1,2}\s*月\s*(?:\d{1,2}\s*日|(?:上|中|下)旬)"
-            r"|\d{1,2}\s*[-/.]\s*\d{1,2}",
-            t,
-        ):
-            continue
-        parsed = parse_date_from_line(t, default_year)
-        if not parsed:
-            continue
-        display, d = parsed
-        if d is None or d < today:
-            continue
-        if d > far_limit:
-            # 年份笔误（如把 2026 写成 2027）：回落一年
-            try:
-                d = d.replace(year=d.year - 1)
-            except ValueError:
-                continue
-            if d < today:
-                continue
-            display = re.sub(r"20\d{2}", str(d.year), display)
-            if not display.startswith(str(d.year)):
-                display = "%d年%s" % (d.year, display)
-        score = 0 if re.search(r"截止|截至|截稿", line) else 1
-        if re.search(r"报名|提交|征集|投稿|作品", line):
-            score -= 0.5
-        cands.append((score, d, display))
-    if not cands:
-        return None
-    cands.sort(key=lambda x: (x[0], x[1]))
-    return cands[0][2]
-
-
 def parse_event_from_raw(raw):
     """从详情页 HTML 中解析明确时间、参与形式和结束日期；无明确时间返回 None。"""
     raw = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", raw, flags=re.S | re.I)
@@ -440,69 +404,106 @@ def parse_event_from_raw(raw):
     title_hint = clean_text(title_m.group(1)) if title_m else ""
     head_lines = [ln for ln in lines[:12] if ln][:5]
     if PAST_WORDS.search(title_hint) or PAST_WORDS.search(" ".join(head_lines)):
-        return None
+        return {"time": None, "mode": None, "deadline": None,
+                "end": None, "deadline_date": None}
     today = datetime.datetime.now(CST).date()
     default_year = today.year
     far_limit = today + datetime.timedelta(days=365)
 
     candidates = []
+    dl_by_line = {}
     line_ctx = [bool(TIME_CONTEXT.search(ln)) for ln in lines]
     for idx, line in enumerate(lines):
-        if not line or len(line) > 260 or NOISE.search(line):
+        if not line or len(line) > 400 or NOISE.search(line):
             continue
-        weak = False
-        if not line_ctx[idx]:
-            # 时间常单独成行（如「12月30日 15:00-16:30」），语境在相邻行
-            lo = max(0, idx - 2)
-            hi = min(len(lines), idx + 3)
-            if not any(line_ctx[lo:hi]):
+        # 扫描行内所有时间点，逐个按就近语境判定是「截止」还是「活动时间」
+        for m in TIME_RE.finditer(line):
+            t = m.group(0).strip()
+            if not re.search(
+                r"\d{1,2}\s*月\s*(?:\d{1,2}\s*日|(?:上|中|下)旬)"
+                r"|\d{1,2}\s*[-/.]\s*\d{1,2}|周[一二三四五六日天]",
+                t,
+            ):
                 continue
-            weak = True
-        m = TIME_RE.search(line)
-        if not m:
-            continue
-        t = m.group(0).strip()
-        if not re.search(
-            r"\d{1,2}\s*月\s*(?:\d{1,2}\s*日|(?:上|中|下)旬)"
-            r"|\d{1,2}\s*[-/.]\s*\d{1,2}|周[一二三四五六日天]",
-            t,
-        ):
-            continue
-        parsed = parse_date_from_line(t, default_year)
-        if not parsed:
-            if not re.search(r"每\s*(?:周|星期)[一二三四五六日天]", t):
-                continue  # 纯时段（如办公时间 8:30-12:00）不算明确活动时间
-            display, end_date = t, None
-        else:
-            display, end_date = parsed
-        if end_date is not None and end_date < today:
-            continue  # 过期时间，继续找其他候选行
-        score = 0
-        if "时间" not in line:
-            score += 1
-        if re.search(r"报名|截止|提交", line):
-            score += 1
-        if weak:
-            score += 2  # 语境来自相邻行，优先级略低
-        if end_date is None:
-            score += 2
-        elif end_date > far_limit:
-            score += 10  # 超过一年的日期大概率是笔误或长期有效
-        candidates.append((score, end_date or datetime.date.max, display, end_date))
+            parsed = parse_date_from_line(t, default_year)
+            if not parsed:
+                if not re.search(r"每\s*(?:周|星期)[一二三四五六日天]", t):
+                    continue  # 纯时段（如办公时间 8:30-12:00）不算明确活动时间
+                display, end_date = t, None
+            else:
+                display, end_date = parsed
+                if end_date < today:
+                    continue  # 已过期的时间点
+                if end_date > far_limit:
+                    try:
+                        end_date = end_date.replace(year=end_date.year - 1)
+                    except ValueError:
+                        continue
+                    if end_date < today:
+                        continue
+                    display = re.sub(r"20\d{2}", str(end_date.year), display)
+                    if not display.startswith(str(end_date.year)):
+                        display = "%d年%s" % (end_date.year, display)
+            # 保留时段与时刻（中午 12:00、下午 2:00 等）
+            tm_part = re.search(
+                r"((?:凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|晚间|夜间)?\s*"
+                r"\d{1,2}\s*[:：]\s*\d{2}(?:\s*[-~至到]\s*\d{1,2}\s*[:：]\s*\d{2})?)", t)
+            if tm_part and tm_part.group(1) not in display:
+                display = display + " " + tm_part.group(1)
+            pre = line[max(0, m.start() - 12):m.start()]
+            post = line[m.end():m.end() + 12]
+            if DEADLINE_NEAR.search(pre) or DEADLINE_NEAR.search(post):
+                kind = "deadline"
+            elif EVENT_NEAR.search(pre) or EVENT_NEAR.search(post):
+                kind = "event"
+            elif DEADLINE_CTX.search(line):
+                kind = "deadline"
+            elif TIME_CONTEXT.search(pre) or TIME_CONTEXT.search(line):
+                kind = "event"
+            else:
+                kind = "unknown"
+                lo = max(0, idx - 2)
+                hi = min(len(lines), idx + 3)
+                if not any(line_ctx[lo:hi]):
+                    continue
+            if kind == "deadline":
+                if end_date is not None:
+                    # 同一行内多个截止（如「12月27日至1月2日」）取最晚；
+                    # 跨行多个批次（如每批次各有一个申请截止）再取最早的
+                    prev = dl_by_line.get(idx)
+                    if prev is None or end_date > prev[0]:
+                        dl_by_line[idx] = (end_date, display)
+                continue
+            score = 0
+            if "时间" not in line:
+                score += 1
+            if re.search(r"报名|截止|提交", line):
+                score += 1
+            if kind == "unknown":
+                score += 2  # 语境不明确，优先级低
+            if end_date is None:
+                score += 2
+            elif end_date > far_limit:
+                score += 10  # 超过一年的日期大概率是笔误或长期有效
+            candidates.append((score, end_date or datetime.date.max, display, end_date))
 
-    if not candidates:
-        return None
-    candidates.sort(key=lambda x: (x[0], -x[1].toordinal()))
-    _, _, display, end_date = candidates[0]
+    if not candidates and not dl_by_line:
+        # 正文抓到了，但没有明确时间（返回空结果而非 None，便于缓存、不重复抓取）
+        return {"time": None, "mode": None, "deadline": None,
+                "end": None, "deadline_date": None}
+    # 截止时间：跨行时取最早的一个（最紧急的那个批次）
+    deadline = deadline_date = None
+    if dl_by_line:
+        deadline_date, deadline = sorted(dl_by_line.values(), key=lambda x: x[0])[0]
+    if candidates:
+        candidates.sort(key=lambda x: (x[0], -x[1].toordinal()))
+        _, _, display, end_date = candidates[0]
+    else:
+        # 只有截止时间：活动以截止时间为准
+        display, end_date = deadline, deadline_date
     online = bool(re.search(r"线上|腾讯会议|WPS\s*会议|直播|网络观看|zoom", full, re.I))
     offline = bool(re.search(r"地点|校区|报告厅|教室|图书馆|会堂|大学生活动中心|操场|体育馆", full))
     mode = "线上+线下" if (online and offline) else ("线上" if online else ("线下" if offline else "线上/线下"))
-    deadline = extract_deadline(lines, today, default_year)
-    deadline_date = None
-    if deadline:
-        parsed_dl = parse_date_from_line(deadline, default_year)
-        if parsed_dl:
-            deadline_date = parsed_dl[1]
     return {"time": display, "mode": mode,
             "end": end_date.isoformat() if end_date else None,
             "deadline": deadline,
@@ -512,7 +513,8 @@ def parse_event_from_raw(raw):
 def extract_event_time(url):
     """打开活动详情页，解析明确时间与参与形式；无明确时间返回 None。"""
     try:
-        raw = fetch(url, timeout=9)
+        # 公众号正文可达数 MB，9 秒常抓不完导致条目被误判为「无时间」
+        raw = fetch(url, timeout=20)
     except Exception:
         return None
     return parse_event_from_raw(raw)
@@ -1361,6 +1363,9 @@ def main():
     if need:
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
             for url, res in pool.map(check, need):
+                if res is None:
+                    # 抓取失败不写缓存，留待下次运行重试，避免条目被永久丢弃
+                    continue
                 detail_cache[url] = {
                     "time": res["time"] if res else None,
                     "mode": res["mode"] if res else None,
