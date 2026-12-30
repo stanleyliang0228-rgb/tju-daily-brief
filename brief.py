@@ -240,6 +240,36 @@ def similar_title(a, b):
     return difflib.SequenceMatcher(None, a, b).ratio() >= 0.85
 
 
+def dedup_notices(items):
+    """合并同源/转载校园通知，保留全部发布单位；数字不同的周报/公示不合并。"""
+    out = []
+    for it in items:
+        k = canon_event_title(it["title"])
+        nums = re.findall(r"\d+", it["title"])
+        hit = None
+        for o in out:
+            ok = canon_event_title(o["title"])
+            same = (k == ok or similar_title(k, ok))
+            # 标题中的日期/编号不同（如每周中奖公示）视为不同事件
+            if same and re.findall(r"\d+", o["title"]) != nums:
+                same = False
+            if same:
+                hit = o
+                break
+        if hit:
+            mp = it.get("mp") or ""
+            parts = [p.strip() for p in hit["source"].split(" / ") if p.strip()]
+            if mp and mp not in parts and len(parts) < 3:
+                hit["source"] = " / ".join(parts + [mp])
+        else:
+            out.append({
+                "title": it["title"], "url": it["url"],
+                "source": it.get("mp") or "",
+                "date": (it.get("date_modified") or "")[:10],
+            })
+    return out
+
+
 def extract_links(page_url, limit=10, err=None):
     try:
         text = fetch(page_url)
@@ -722,8 +752,8 @@ border:1px solid var(--line);background:#eef3f9}
                     '<a href="%s" target="_blank" rel="noopener">%s</a>'
                     '<span class="date">%s · %s</span></li>'
                     % (esc(it["url"]), esc(it["title"]),
-                       esc((it.get("date_modified") or "")[:10]),
-                       esc(it.get("mp") or "")))
+                       esc(it.get("date") or ""),
+                       esc(it.get("source") or "")))
         shown = 12
         first = "".join(notice_line(it) for it in notices[:shown])
         rest = "".join(notice_line(it) for it in notices[shown:])
@@ -1212,7 +1242,7 @@ def main():
 
     # WeWe RSS：先分出校园通知，其余推文全部按正文明确时间筛选进活动区
     wewe_items = fetch_wewe_items()
-    notices = [it for it in wewe_items if NOTICE_RE.search(it["title"])]
+    notices = dedup_notices([it for it in wewe_items if NOTICE_RE.search(it["title"])])
     activity_items = [it for it in wewe_items if not NOTICE_RE.search(it["title"])]
     sections = [("公众号RSS · 星标订阅", activity_items)]
 
