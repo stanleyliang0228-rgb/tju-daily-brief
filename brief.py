@@ -591,7 +591,7 @@ NOCACHE_META = (
 COMMON_CSS = """
 :root{--bg:#eef3f9;--card:#fff;--ink:#182534;--sub:#6b7b8f;--line:#e6ecf4;
 --accent:#1668dc;--accent2:#0fa3a3;--orange:#e67e22;--purple:#7c5cdb;
---shadow:0 6px 24px rgba(22,60,110,.06)}
+--shadow:0 2px 10px rgba(22,60,110,.04)}
 *{box-sizing:border-box}
 body{margin:0;padding:20px 14px 52px;color:var(--ink);line-height:1.62;
 font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
@@ -600,30 +600,23 @@ radial-gradient(900px 460px at 100% -6%,#ddf6f4,transparent 58%),var(--bg)}
 .wrap{max-width:880px;margin:0 auto}
 header{position:relative;overflow:hidden;background:linear-gradient(128deg,#1255cf 0%,#1668dc 48%,#0fa3a3 100%);
 color:#fff;border-radius:18px;padding:26px 24px 22px;margin-bottom:16px;
-box-shadow:0 12px 30px rgba(18,85,207,.18)}
-header::after{content:"";position:absolute;right:-70px;top:-90px;width:260px;height:260px;
-border-radius:50%;background:rgba(255,255,255,.09);pointer-events:none}
-header h1{margin:0 0 6px;font-size:23px;font-weight:750;letter-spacing:.3px;position:relative}
-.topbar{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;position:relative;z-index:2}
-.topbar p{margin:0;opacity:.92;font-size:13px;position:relative}
-.topnav{display:flex;gap:14px;flex-wrap:wrap;position:relative;z-index:3}
+box-shadow:0 4px 16px rgba(18,85,207,.10)}
+header h1{margin:0 0 6px;font-size:23px;font-weight:750;letter-spacing:.3px}
+.topbar{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.topbar p{margin:0;opacity:.92;font-size:13px}
+.topnav{display:flex;gap:14px;flex-wrap:wrap}
 .topnav a{font-size:13px;color:rgba(255,255,255,.88);text-decoration:none;font-weight:600;
 padding:3px 2px;border-radius:4px}
 .topnav a:hover{color:#fff;text-decoration:underline;background:rgba(255,255,255,.16)}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:12px 14px;box-shadow:var(--shadow)}
-.stat b{display:block;font-size:21px;line-height:1.25;color:var(--accent)}
-.stat span{font-size:11px;color:var(--sub)}
-.stat:nth-child(2) b{color:var(--accent2)}
-.stat:nth-child(3) b{color:var(--purple)}
-.stat:nth-child(4) b{color:var(--orange);font-size:15px;padding-top:4px}
+.stats{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--sub);margin-bottom:14px}
+.stat+.stat:before{content:"·";margin-right:16px;color:var(--sub);opacity:.5}
+.stat{display:inline;background:none;border:none;padding:0;box-shadow:none}
+.stat b{font-size:13px;color:var(--ink);margin-right:3px}
+.stat span{font-size:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:15px;
 padding:18px 20px;margin-bottom:14px;box-shadow:var(--shadow)}
 .card h2{margin:0 0 12px;font-size:16px;font-weight:700;display:flex;align-items:center;gap:9px}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--accent);display:inline-block;flex:none}
-.src{font-size:12px;color:var(--sub);margin:16px 0 8px;font-weight:700;
-padding-left:10px;border-left:3px solid var(--accent2)}
-.src:first-of-type{margin-top:4px}
 ul{list-style:none;margin:0;padding:0}
 li{padding:9px 2px;border-bottom:1px dashed var(--line);font-size:14px}
 li:last-child{border-bottom:none}
@@ -660,7 +653,7 @@ def render(sections, papers, todos, generated, activities=None, mp_count=0,
     ordered += list(groups.items())
     ordered = [(cat, items) for cat, items in ordered if items]
 
-    chips = ['<button class="chip active" data-cat="">全部 %d</button>' % len(activities)]
+    chips = ['<button class="chip active" data-cat="">全部</button>']
     for cat, items in ordered:
         chips.append('<button class="chip" data-cat="%s">%s %d</button>'
                      % (esc(cat), esc(cat), len(items)))
@@ -698,7 +691,7 @@ font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inher
 <header>
 <h1>天大 · 每日校园活动</h1>
 <div class="topbar">
-<p>__ACTS__ 个未过期活动 · 更新于 __GEN_SHORT__</p>
+<p>__ACTS__ 条活动 · __GEN_SHORT__ 更新</p>
 <div class="topnav">
 <a href="/calendar.html?v=__V__">日历</a>
 <a href="/all.html?v=__V__">全部推文</a>
@@ -717,12 +710,12 @@ font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inher
 
     parts.append(
         '<div class="card"><h2><span class="dot" style="background:var(--orange)"></span>'
-        '活动（%d）</h2>' % len(activities)
+        '活动</h2>'
     )
     if activities:
-        parts.append('<div class="toolbar"><input id="actSearch" type="search" placeholder="搜索活动或公众号…"></div>')
+        parts.append('<div class="toolbar"><input id="actSearch" type="search" placeholder="搜索活动…"></div>')
         parts.append('<div class="chips" id="chips">%s</div>' % "".join(chips))
-        parts.append('<p class="count-hint" id="actCount">共 %d 条</p>' % len(activities))
+        parts.append('<p class="count-hint" id="actCount" style="display:none"></p>')
         parts.append('<div id="actList">')
         for cat, items in ordered:
             parts.append('<div class="cat-block" data-cat="%s">' % esc(cat))
@@ -760,7 +753,9 @@ font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inher
       var v=[].slice.call(b.querySelectorAll('.act-card')).some(function(c){return c.style.display!=='none';});
       b.style.display=v?'':'none';
     });
-    document.getElementById('actCount').textContent='当前显示 '+n+' / '+cards.length+' 条活动';
+    var el=document.getElementById('actCount');
+    el.style.display=(q||cat)?'block':'none';
+    el.textContent='显示 '+n+' / '+cards.length+' 条';
     document.getElementById('noAct').style.display=n?'none':'block';
   }
   chips.forEach(function(ch){ch.addEventListener('click',function(){
@@ -772,8 +767,7 @@ font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inher
 </script>""")
     else:
         parts.append(
-            '<div class="empty">截至今天暂无「未过期且写明具体时间」的活动，明早自动重新检查。'
-            '可查看 <a href="/all.html?v=__V__">全部推文</a> 了解原始通知。</div>'
+            '<div class="empty">暂无未过期且写明时间的活动，可查看 <a href="/all.html?v=__V__">全部推文</a>。</div>'
         )
     parts.append("</div>")
 
@@ -800,20 +794,18 @@ font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inher
                 )
             group_html.append(
                 '<div class="notice-group"><button class="notice-cat" type="button">'
-                '%s<span class="cat-num">%d 条</span></button>'
+                '%s<span class="cat-num">%d</span></button>'
                 '<ul class="notice-list" style="display:none">%s</ul></div>'
                 % (esc(cat), len(items), "".join(lines))
             )
         parts.append(
             '<div class="card"><h2><span class="dot" style="background:var(--purple)"></span>'
-            '校园通知（%d）</h2>'
-            '<div class="toolbar"><input id="noticeSearch" type="search" placeholder="搜索通知标题或公众号…"></div>'
-            '<p class="count-hint" id="noticeCount">共 %d 条 · 点击分类展开</p>'
+            '校园通知</h2>'
+            '<div class="toolbar"><input id="noticeSearch" type="search" placeholder="搜索通知…"></div>'
+            '<p class="count-hint" id="noticeCount">点击分类展开</p>'
             '<div id="noticeGroups">%s</div>'
-            '<div id="noticeNone" class="empty" style="display:none">没有匹配的通知</div>'
-            '<p class="count-hint" style="margin-top:8px">行政告知、公示与岗位招聘，不占活动区；'
-            '需报名或参与的活动见上方。</p></div>'
-            % (len(notices), len(notices), "".join(group_html))
+            '<div id="noticeNone" class="empty" style="display:none">没有匹配的通知</div></div>'
+            % "".join(group_html)
         )
         parts.append("""<script>
 (function(){
@@ -841,7 +833,7 @@ font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inher
       if(q&&m) setOpen(g,true); else if(!q) setOpen(g,false);
     });
     document.getElementById('noticeCount').textContent=
-      q?('当前显示 '+n+' / '+TOTAL+' 条通知'):('共 '+TOTAL+' 条 · 点击分类展开');
+      q?('显示 '+n+' / '+TOTAL):'点击分类展开';
     document.getElementById('noticeNone').style.display=n?'none':'block';
   }
   input.addEventListener('input',apply); apply();
@@ -925,7 +917,7 @@ text-overflow:ellipsis;white-space:nowrap}
 <header>
 <h1>活动日历</h1>
 <div class="topbar">
-<p>有明确日期的未过期活动 · 更新于 __GENERATED__</p>
+<p>更新于 __GENERATED__</p>
 <div class="topnav">
 <a href="/?v=__V__">每日简报</a>
 <a href="/all.html?v=__V__">全部推文</a>
@@ -943,7 +935,7 @@ text-overflow:ellipsis;white-space:nowrap}
 <h2 id="listTitle">本月活动</h2>
 <div id="eventList"></div>
 </div>
-<footer>日期取活动结束日；未写明具体日期或周期性的活动请见 <a href="/?v=__V__">每日简报</a></footer>
+<footer>日期取活动结束日</footer>
 </div>
 <script>
 var EVENTS = __EVENTS__;
@@ -979,9 +971,9 @@ function shortTime(t){
 function renderList(){
   var box=document.getElementById('eventList'), title=document.getElementById('listTitle');
   var arr, t;
-  if(selected){ arr=evOn(selected); t=selected.slice(5).replace('-','月')+'日活动'; }
+  if(selected){ arr=evOn(selected); t=selected.slice(5).replace('-','月')+'日'; }
   else { arr=EVENTS.filter(function(e){return e.date.slice(0,7)===ym();})
-           .sort(function(a,b){return a.date<b.date?-1:1;}); t=state.y+'年'+state.m+'月活动'; }
+           .sort(function(a,b){return a.date<b.date?-1:1;}); t='活动'; }
   title.textContent=t+'（'+arr.length+'）';
   if(!arr.length){box.innerHTML='<div class="empty">该时间段暂无活动</div>';return;}
   var groups={}, order=[];
@@ -1065,23 +1057,17 @@ def render_sources_page(feeds, wewe_items, generated):
                 age = a.get("webSessionAgeSec")
                 fresh = a.get("hasWebSession")
                 label = "会话正常" if fresh else "会话缺失"
-                detail = ""
-                if age is not None:
-                    detail = "（%d 分钟前签发）" % (age // 60)
                 chips.append(
-                    '<span class="acct-chip %s">%s · %s%s</span>'
+                    '<span class="acct-chip %s">%s · %s</span>'
                     % ("ok" if fresh else "warn",
                        esc(a.get("name") or a.get("vid") or "账号"),
-                       esc(label), esc(detail)))
+                       esc(label)))
             if acct.get("circuitOpen"):
-                chips.append('<span class="acct-chip warn">限流熔断中：%s</span>'
-                             % esc(acct.get("circuitReason") or ""))
+                chips.append('<span class="acct-chip warn">限流熔断中</span>')
             if chips:
                 acct_html = (
                     '<div class="card"><h2><span class="dot" style="background:var(--accent2)"></span>'
-                    '微信读书账号</h2><div class="acct-row">%s</div>'
-                    '<p class="count-hint">抓取走 Web 通道（weread.qq.com），'
-                    '与移动端接口的限流相互独立；会话由 refreshToken 自动续期。</p></div>'
+                    '微信读书账号</h2><div class="acct-row">%s</div></div>'
                     % "".join(chips))
     except Exception:
         pass
@@ -1109,7 +1095,7 @@ def render_sources_page(feeds, wewe_items, generated):
 <header>
 <h1>来源状态</h1>
 <div class="topbar">
-<p>超过 32 小时未同步标记为「延迟」 · 更新于 __GENERATED__</p>
+<p>更新于 __GENERATED__ · 超 32 小时标「延迟」</p>
 <div class="topnav">
 <a href="/?v=__V__">每日简报</a>
 <a href="/all.html?v=__V__">全部推文</a>
@@ -1119,14 +1105,14 @@ def render_sources_page(feeds, wewe_items, generated):
 </div>
 </header>
 <div class="stats">
-<div class="stat"><b>__TOTAL__</b><span>公众号总数</span></div>
-<div class="stat"><b>__OK__</b><span>32 小时内已同步</span></div>
-<div class="stat"><b>__DELAY__</b><span>延迟（&gt;32 小时）</span></div>
-<div class="stat"><b>__NEVER__</b><span>从未同步</span></div>
+<div class="stat"><b>__TOTAL__</b><span>公众号</span></div>
+<div class="stat"><b>__OK__</b><span>正常</span></div>
+<div class="stat"><b>__DELAY__</b><span>延迟</span></div>
+<div class="stat"><b>__NEVER__</b><span>未同步</span></div>
 </div>
-<div class="card"><h2><span class="dot"></span>各公众号同步情况</h2><ul>__ROWS__</ul></div>
+<div class="card"><h2><span class="dot"></span>公众号同步情况</h2><ul>__ROWS__</ul></div>
 __ACCT__
-<footer>公众号每日 05:30 / 17:30 抓取，完成后自动更新页面</footer>
+<footer>每日 05:30 / 17:30 更新</footer>
 </div></body></html>"""
     return (page.replace("__CSS__", COMMON_CSS).replace("__NOCACHE__", NOCACHE_META).replace("__V__", generated.replace(" ", "-").replace(":", ""))
                 .replace("__GENERATED__", esc(generated))
@@ -1202,9 +1188,9 @@ background:#e8f1ff;border-radius:6px;padding:2px 8px}
 #count{font-size:12px;color:var(--sub);margin:0 0 10px}
 </style></head><body><div class="wrap">
 <header>
-<h1>全部公众号推文</h1>
+<h1>全部推文</h1>
 <div class="topbar">
-<p>近 14 天 __TOTAL__ 篇 · 更新于 __GENERATED__</p>
+<p>__TOTAL__ 篇 · 更新于 __GENERATED__</p>
 <div class="topnav">
 <a href="/?v=__V__">每日简报</a>
 <a href="/calendar.html?v=__V__">活动日历</a>
@@ -1216,13 +1202,12 @@ background:#e8f1ff;border-radius:6px;padding:2px 8px}
 <div class="card">
 <div class="toolbar">
 <select id="mpFilter">__OPTIONS__</select>
-<input id="kw" type="search" placeholder="搜索标题关键词…">
+<input id="kw" type="search" placeholder="搜索标题…">
 </div>
 <p id="count"></p>
 <ul id="list">__ROWS__</ul>
 <div id="none" class="empty" style="display:none">没有匹配的推文</div>
 </div>
-<footer>数据来自本机 WeWe RSS · 点击标题直达微信原文</footer>
 </div>
 <script>
 var rows=Array.prototype.slice.call(document.querySelectorAll('#list .row'));
@@ -1230,7 +1215,7 @@ var sel=document.getElementById('mpFilter'),kw=document.getElementById('kw');
 function apply(){var mp=sel.value,q=kw.value.trim().toLowerCase(),n=0;
 rows.forEach(function(r){var ok=(!mp||r.dataset.mp===mp)&&(!q||r.dataset.title.indexOf(q)>=0);
 r.style.display=ok?'':'none';if(ok)n++;});
-document.getElementById('count').textContent='当前显示 '+n+' 条推文';
+document.getElementById('count').textContent=(mp||q)?('显示 '+n+' / '+rows.length+' 条'):'';
 document.getElementById('none').style.display=n?'none':'block';}
 sel.addEventListener('change',apply);kw.addEventListener('input',apply);apply();
 </script></body></html>
