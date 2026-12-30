@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 天津大学 · 每日校园活动简报
-聚合星标公众号推文 + arXiv，只展示「写了明确时间」的未过期活动（线上/线下均可）。
+聚合星标公众号推文，只展示「写了明确时间」的未过期活动（线上/线下均可）。
 仅用 Python 标准库。
 """
 
@@ -16,7 +16,6 @@ import os
 import re
 import urllib.parse
 import urllib.request
-import xml.etree.ElementTree as ET
 
 CST = datetime.timezone(datetime.timedelta(hours=8))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -151,21 +150,6 @@ def activity_sort_key(it):
     return (d or "9999-12-31",
             _time_slot(it.get("deadline") or it.get("time") or ""),
             it.get("title") or "")
-
-ARXIV_QUERY = (
-    'all:"flexible electronics" OR all:"wearable sensor" '
-    'OR all:"flexible sensor" OR all:"stretchable electronics" '
-    'OR all:"electronic skin" OR all:"e-textile" '
-    'OR all:"flexible strain sensor" OR all:"stretchable sensor" '
-    'OR all:"wearable health monitoring" OR all:"soft sensor" '
-    'OR all:"self-powered sensor" OR all:"flexible wearable" '
-    'OR all:"conductive hydrogel" OR all:"organic transistor"'
-)
-ARXIV_URL = (
-    "https://export.arxiv.org/api/query?search_query="
-    + urllib.parse.quote(ARXIV_QUERY)
-    + "&start=0&max_results=12&sortBy=submittedDate&sortOrder=descending"
-)
 
 
 def fetch(url, timeout=TIMEOUT):
@@ -726,31 +710,6 @@ def analyze_article(url):
     return {"title": title, "time": info.get("time"), "mode": info.get("mode")}
 
 
-def fetch_arxiv(limit=12):
-    try:
-        xml_text = fetch(ARXIV_URL, timeout=18)
-    except Exception as exc:
-        print("[WARN] arXiv 抓取失败: %s" % exc)
-        return []
-    ns = {"a": "http://www.w3.org/2005/Atom"}
-    try:
-        root = ET.fromstring(xml_text)
-    except ET.ParseError as exc:
-        print("[WARN] arXiv XML 解析失败: %s" % exc)
-        return []
-    out = []
-    for entry in root.findall("a:entry", ns):
-        out.append({
-            "title": clean_text(entry.findtext("a:title", "", ns)),
-            "url": entry.findtext("a:id", "", ns).strip(),
-            "date": entry.findtext("a:published", "", ns)[:10],
-            "summary": clean_text(entry.findtext("a:summary", "", ns))[:180],
-        })
-        if len(out) >= limit:
-            break
-    return out
-
-
 def read_lines(path):
     if not os.path.exists(path):
         return []
@@ -838,7 +797,6 @@ border-radius:6px;padding:2px 7px;margin:0 6px 4px 0;vertical-align:1px;white-sp
 .dl_tag{color:#c0392b;background:#fdecea;font-weight:650}
 .act_title{display:block;margin-top:1px;font-weight:550}
 li:hover .act_title{color:var(--accent)}
-.paper .date{font-size:11px;color:var(--accent2);margin-right:7px;font-weight:650}
 .empty{color:var(--sub);font-size:13px;padding:6px 0}
 footer{text-align:center;color:var(--sub);font-size:11px;margin-top:22px}
 @media(max-width:600px){header{padding:20px 18px}.card{padding:15px 15px}
@@ -847,9 +805,8 @@ footer{text-align:center;color:var(--sub);font-size:11px;margin-top:22px}
 """
 
 
-def render(sections, papers, todos, generated, activities=None, mp_count=0,
-           notices=None):
-    """每日简报首页：活动（搜索/分类筛选/封面）+ arXiv + 各页面入口。"""
+def render(sections, generated, activities=None, mp_count=0, notices=None):
+    """每日简报首页：活动（搜索/分类筛选/封面）+ 各页面入口。"""
     activities = activities or []
     total = sum(len(items) for _, items in sections)
 
@@ -921,7 +878,6 @@ font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inher
         .replace("__GENERATED__", esc(generated))
         .replace("__ACTS__", str(len(activities)))
         .replace("__MPS__", str(mp_count))
-        .replace("__PAPERS__", str(len(papers)))
         .replace("__GEN_SHORT__", esc(generated.split()[-1] if " " in generated else generated))]
 
     parts.append(
@@ -1059,20 +1015,6 @@ font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inher
 })();
 </script>""" % len(notices))
 
-    parts.append('<div class="card"><h2><span class="dot" style="background:var(--accent2)"></span>arXiv 前沿</h2>')
-    if papers:
-        parts.append("<ul>")
-        for p in papers:
-            parts.append(
-                '<li class="paper"><span class="date">%s</span>'
-                '<a href="%s" target="_blank" rel="noopener">%s</a></li>'
-                % (esc(p["date"]), esc(p["url"]), esc(p["title"]))
-            )
-        parts.append("</ul>")
-    else:
-        parts.append('<div class="empty">暂未获取到（稍后自动重试）</div>')
-    parts.append("</div>")
-
     parts.append(
         '<footer>活动以学校官方通知为准</footer>'
         "</div></body></html>"
@@ -1198,8 +1140,8 @@ function renderList(){
     return head+groups[d].map(function(e){
       var isDl=e.kind==='dl', tag='';
       if(e.t){ tag='<span class="'+(isDl?'dl_tag':'tag')+'">'+(isDl?'截止时间 ':'活动时间 ')+esc(e.t)+'</span>'; }
-      return '<div class="ev"><div class="meta">'+tag+
-        '<span class="src_tag">'+esc(e.source)+'</span>'+
+      return '<div class="ev"><div class="meta">'+
+        '<span class="src_tag">'+esc(e.source)+'</span>'+tag+
         '</div>'+
         '<a class="act_title" href="'+esc(e.url)+'" target="_blank" rel="noopener">'+esc(e.title)+'</a></div>';
     }).join('');
@@ -1509,7 +1451,7 @@ def main():
     cache = load_cache()
     # 清理已下线的官网栏目缓存与状态记录
     for k in list(cache):
-        if k not in ("wewe", "arxiv", "event_time", "articles"):
+        if k not in ("wewe", "event_time", "articles"):
             cache.pop(k, None)
     today = datetime.datetime.now(CST).date().isoformat()
 
@@ -1518,12 +1460,6 @@ def main():
     notices = dedup_notices([it for it in wewe_items if NOTICE_RE.search(it["title"])])
     activity_items = [it for it in wewe_items if not NOTICE_RE.search(it["title"])]
     sections = [("公众号RSS · 星标订阅", activity_items)]
-
-    papers = fetch_arxiv()
-    if papers:
-        cache["arxiv"] = papers
-    else:
-        papers = cache.get("arxiv", [])
 
     candidates = []
     seen_titles = set()
@@ -1668,7 +1604,7 @@ def main():
     save_cache(cache)
     generated = datetime.datetime.now(CST).strftime("%Y-%m-%d %H:%M")
     mp_count = len(feeds) or len({i.get("mp") for i in wewe_items if i.get("mp")})
-    page, total = render(sections, papers, [], generated, activities,
+    page, total = render(sections, generated, activities,
                          mp_count=mp_count, notices=notices)
     all_page = render_all_page(wewe_items, generated, mp_count=mp_count)
     calendar_page = render_calendar_page(activities, generated, mp_count=mp_count)
@@ -1685,8 +1621,8 @@ def main():
             f.write(content)
 
     print(
-        "[OK] %s 明确时间活动 %d 条, 公众号 %d 个 / 推文 %d 条, arXiv %d 篇"
-        % (generated, len(activities), mp_count, len(wewe_items), len(papers))
+        "[OK] %s 明确时间活动 %d 条, 公众号 %d 个 / 推文 %d 条"
+        % (generated, len(activities), mp_count, len(wewe_items))
     )
 
 
