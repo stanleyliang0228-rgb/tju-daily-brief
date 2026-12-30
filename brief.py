@@ -30,13 +30,13 @@ IMG_DIR = os.path.join(WEB_DIR, "img")
 UA = {"User-Agent": "Mozilla/5.0 (compatible; TJU-Daily-Brief/1.0)"}
 TIMEOUT = 12
 
-ACTIVITY_KEYWORDS = [
-    "报名", "讲座", "竞赛", "沙龙", "招募", "预告", "活动", "夏令",
-    "宣讲", "大赛", "征集", "征稿", "启事", "申报", "评选", "投票",
-    "抢票", "门票", "见面会", "分享会", "音乐会", "开放日", "展映",
-    "培训", "展览", "论坛", "演出", "音乐",
-    "双选会", "招聘会", "观影", "放映", "书展", "讲堂", "公开课",
-]
+# 校园通知：行政告知、结果公示、岗位招聘等（不进活动区，单列一栏）
+NOTICE_RE = re.compile(
+    r"停餐|撤场|闭店|关闭|调整|放假|工资发放|缴费|报销|认定|免修|"
+    r"预约|接种|注意事项|公示|获奖名单|中奖结果|赛果|名单公布|"
+    r"招聘信息|实习招聘|招聘公告|诚聘|人才引进|校园招聘|公开招聘|校招|"
+    r"查处|消防安全|商保"
+)
 
 # 只在含活动语境的行里识别明确时间，避开页脚发布日期
 TIME_RE = re.compile(
@@ -590,7 +590,8 @@ footer{text-align:center;color:var(--sub);font-size:11px;margin-top:22px}
 """
 
 
-def render(sections, papers, todos, generated, activities=None, mp_count=0):
+def render(sections, papers, todos, generated, activities=None, mp_count=0,
+           notices=None):
     """每日简报首页：活动（搜索/分类筛选/封面）+ arXiv + 各页面入口。"""
     activities = activities or []
     total = sum(len(items) for _, items in sections)
@@ -628,6 +629,8 @@ border:1px solid var(--line);background:#eef3f9}
 .act-card .body{min-width:0;flex:1}
 .act-card .meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:1px}
 .count-hint{color:var(--sub);font-size:12px;margin:0 0 2px}
+.notice-row a{display:block;font-size:13px;font-weight:550}
+.notice-row .date{display:block;font-size:11px;color:var(--sub);margin-top:1px}
 </style></head><body><div class="wrap">
 <header>
 <h1>天大 · 每日校园活动</h1>
@@ -711,6 +714,37 @@ border:1px solid var(--line);background:#eef3f9}
             '可查看 <a href="/all.html?v=__V__">全部推文</a> 了解原始通知。</div>'
         )
     parts.append("</div>")
+
+    notices = notices or []
+    if notices:
+        def notice_line(it):
+            return ('<li class="notice-row">'
+                    '<a href="%s" target="_blank" rel="noopener">%s</a>'
+                    '<span class="date">%s · %s</span></li>'
+                    % (esc(it["url"]), esc(it["title"]),
+                       esc((it.get("date_modified") or "")[:10]),
+                       esc(it.get("mp") or "")))
+        shown = 12
+        first = "".join(notice_line(it) for it in notices[:shown])
+        rest = "".join(notice_line(it) for it in notices[shown:])
+        extra = ""
+        if rest:
+            extra = ('<div id="moreNotices" style="display:none"><ul>%s</ul></div>'
+                     '<button class="chip" id="toggleNotices" style="margin-top:6px">展开其余 %d 条</button>'
+                     % (rest, len(notices) - shown))
+        parts.append(
+            '<div class="card"><h2><span class="dot" style="background:var(--purple)"></span>'
+            '校园通知（%d）</h2><ul>%s</ul>%s'
+            '<p class="count-hint" style="margin-top:8px">行政告知、公示与岗位招聘，不占活动区；'
+            '需报名或参与的活动见上方。</p></div>'
+            % (len(notices), first, extra)
+        )
+        if rest:
+            parts.append("""<script>
+(function(){var b=document.getElementById('toggleNotices'),m=document.getElementById('moreNotices');
+b.addEventListener('click',function(){var open=m.style.display!=='none';m.style.display=open?'none':'block';
+b.textContent=open?'展开其余 %d 条':'收起';});})();
+</script>""" % (len(notices) - shown))
 
     parts.append('<div class="card"><h2><span class="dot" style="background:var(--accent2)"></span>arXiv 前沿</h2>')
     if papers:
@@ -1176,9 +1210,11 @@ def main():
             cache.pop(k, None)
     today = datetime.datetime.now(CST).date().isoformat()
 
-    # WeWe RSS：已订阅星标公众号的最新推文
+    # WeWe RSS：先分出校园通知，其余推文全部按正文明确时间筛选进活动区
     wewe_items = fetch_wewe_items()
-    sections = [("公众号RSS · 星标订阅", wewe_items)]
+    notices = [it for it in wewe_items if NOTICE_RE.search(it["title"])]
+    activity_items = [it for it in wewe_items if not NOTICE_RE.search(it["title"])]
+    sections = [("公众号RSS · 星标订阅", activity_items)]
 
     papers = fetch_arxiv()
     if papers:
@@ -1196,14 +1232,13 @@ def main():
                 continue
             if PAST_WORDS.search(title):
                 continue
-            if any(k in title for k in ACTIVITY_KEYWORDS):
-                seen_titles.add(title)
-                candidates.append({
-                    "title": title, "url": it["url"],
-                    "source": it.get("mp") or short,
-                    "cover": it.get("cover") or ""
-                })
-    candidates = candidates[:160]
+            seen_titles.add(title)
+            candidates.append({
+                "title": title, "url": it["url"],
+                "source": it.get("mp") or short,
+                "cover": it.get("cover") or ""
+            })
+    candidates = candidates[:400]
 
     detail_cache = cache.setdefault("event_time", {})
     today_str = today
@@ -1316,7 +1351,8 @@ def main():
     save_cache(cache)
     generated = datetime.datetime.now(CST).strftime("%Y-%m-%d %H:%M")
     mp_count = len(feeds) or len({i.get("mp") for i in wewe_items if i.get("mp")})
-    page, total = render(sections, papers, [], generated, activities, mp_count=mp_count)
+    page, total = render(sections, papers, [], generated, activities,
+                         mp_count=mp_count, notices=notices)
     all_page = render_all_page(wewe_items, generated, mp_count=mp_count)
     calendar_page = render_calendar_page(activities, generated, mp_count=mp_count)
     sources_page = render_sources_page(feeds, wewe_items, generated)
