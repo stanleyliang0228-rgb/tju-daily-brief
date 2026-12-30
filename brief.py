@@ -114,6 +114,20 @@ def classify_activity(title):
             best, best_score = name, score
     return best
 
+
+def _time_slot(label):
+    """从展示时间文本中取当日分钟数（没有时刻按当天最后计）。"""
+    m = re.search(r"(\d{1,2})\s*[:：]\s*(\d{2})", label or "")
+    return int(m.group(1)) * 60 + int(m.group(2)) if m else 24 * 60
+
+
+def activity_sort_key(it):
+    """活动默认顺序：有截止时间按截止日，否则按活动结束日；同一天再按时刻。"""
+    d = it.get("deadline_date") or (it.get("end") or "")[:10]
+    return (d or "9999-12-31",
+            _time_slot(it.get("deadline") or it.get("time") or ""),
+            it.get("title") or "")
+
 ARXIV_QUERY = (
     'all:"flexible electronics" OR all:"wearable sensor" '
     'OR all:"flexible sensor" OR all:"stretchable electronics" '
@@ -662,18 +676,19 @@ def render(sections, papers, todos, generated, activities=None, mp_count=0,
     activities = activities or []
     total = sum(len(items) for _, items in sections)
 
-    groups = {}
+    # 活动默认按时间从早到晚排（不再按分类成块排列），分类只作筛选芯片
+    sorted_acts = sorted(activities, key=activity_sort_key)
+    cat_counts = {}
     for it in activities:
         cat = classify_activity(it["title"])
-        groups.setdefault(cat, []).append(it)
-    ordered = [(cat, groups.pop(cat, [])) for cat, _ in CATEGORY_RULES]
-    ordered += list(groups.items())
-    ordered = [(cat, items) for cat, items in ordered if items]
+        cat_counts[cat] = cat_counts.get(cat, 0) + 1
 
     chips = ['<button class="chip active" data-cat="">全部</button>']
-    for cat, items in ordered:
-        chips.append('<button class="chip" data-cat="%s">%s %d</button>'
-                     % (esc(cat), esc(cat), len(items)))
+    for cat, _ in CATEGORY_RULES:
+        n = cat_counts.get(cat)
+        if n:
+            chips.append('<button class="chip" data-cat="%s">%s %d</button>'
+                         % (esc(cat), esc(cat), n))
 
     parts = ["""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">__NOCACHE__
@@ -733,35 +748,32 @@ font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inher
         parts.append('<div class="toolbar"><input id="actSearch" type="search" placeholder="搜索活动…"></div>')
         parts.append('<div class="chips" id="chips">%s</div>' % "".join(chips))
         parts.append('<p class="count-hint" id="actCount" style="display:none"></p>')
-        parts.append('<div id="actList">')
-        for cat, items in ordered:
-            parts.append('<div class="cat-block" data-cat="%s">' % esc(cat))
-            parts.append("<ul>")
-            for it in items:
-                # 有截止时间时只显示截止时间，否则显示活动时间
-                deadline = it.get("deadline")
-                label = deadline or it.get("time") or ""
-                ltag = "dl_tag" if deadline else "tag"
-                lprefix = "截止 " if deadline else ""
-                thumb = ('<img class="thumb" src="%s" loading="lazy" alt="" onerror="this.remove()">'
-                         % esc(it["cover"])) if it.get("cover") else ""
-                search = (it["title"] + " " + it["source"]).lower()
-                parts.append(
-                    '<li class="act-card" data-cat="%s" data-search="%s">%s'
-                    '<div class="body">'
-                    '<div class="meta"><span class="%s">%s%s</span>'
-                    '<span class="src_tag">%s</span></div>'
-                    '<a class="act_title" href="%s" target="_blank" rel="noopener">%s</a></div></li>'
-                    % (esc(cat), esc(search), thumb,
-                       ltag, esc(lprefix), esc(label), esc(it["source"]),
-                       esc(it["url"]), esc(it["title"]))
-                )
-            parts.append("</ul></div>")
+        parts.append('<div id="actList"><ul>')
+        for it in sorted_acts:
+            cat = classify_activity(it["title"])
+            # 有截止时间时只显示截止时间，否则显示活动时间
+            deadline = it.get("deadline")
+            label = deadline or it.get("time") or ""
+            ltag = "dl_tag" if deadline else "tag"
+            lprefix = "截止 " if deadline else ""
+            thumb = ('<img class="thumb" src="%s" loading="lazy" alt="" onerror="this.remove()">'
+                     % esc(it["cover"])) if it.get("cover") else ""
+            search = (it["title"] + " " + it["source"]).lower()
+            parts.append(
+                '<li class="act-card" data-cat="%s" data-search="%s">%s'
+                '<div class="body">'
+                '<div class="meta"><span class="%s">%s%s</span>'
+                '<span class="src_tag">%s</span></div>'
+                '<a class="act_title" href="%s" target="_blank" rel="noopener">%s</a></div></li>'
+                % (esc(cat), esc(search), thumb,
+                   ltag, esc(lprefix), esc(label), esc(it["source"]),
+                   esc(it["url"]), esc(it["title"]))
+            )
+        parts.append("</ul></div>")
         parts.append('</div><div id="noAct" class="empty" style="display:none">没有匹配的活动，换个关键词或分类试试。</div>')
         parts.append("""<script>
 (function(){
   var cards=[].slice.call(document.querySelectorAll('#actList .act-card'));
-  var blocks=[].slice.call(document.querySelectorAll('#actList .cat-block'));
   var chips=[].slice.call(document.querySelectorAll('#chips .chip'));
   var input=document.getElementById('actSearch'), cat='';
   function apply(){
@@ -769,10 +781,6 @@ font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inher
     cards.forEach(function(c){
       var ok=(!cat||c.dataset.cat===cat)&&(!q||c.dataset.search.indexOf(q)>=0);
       c.style.display=ok?'':'none'; if(ok)n++;
-    });
-    blocks.forEach(function(b){
-      var v=[].slice.call(b.querySelectorAll('.act-card')).some(function(c){return c.style.display!=='none';});
-      b.style.display=v?'':'none';
     });
     var el=document.getElementById('actCount');
     el.style.display=(q||cat)?'block':'none';
@@ -894,7 +902,9 @@ def render_calendar_page(activities, generated, mp_count=0):
             "date": date, "title": it["title"], "source": it["source"],
             "time": it["time"], "mode": it["mode"],
             "deadline": it.get("deadline") or "", "url": it["url"],
+            "slot": _time_slot(it.get("deadline") or it.get("time") or ""),
         })
+    events.sort(key=lambda e: (e["date"], e["slot"], e["title"]))
     today = datetime.datetime.now(CST).date()
     this_month = "%04d-%02d" % (today.year, today.month)
     future = sorted(e["date"] for e in events if e["date"] >= str(today))
@@ -995,7 +1005,7 @@ function renderList(){
   var arr, t;
   if(selected){ arr=evOn(selected); t=selected.slice(5).replace('-','月')+'日'; }
   else { arr=EVENTS.filter(function(e){return e.date.slice(0,7)===ym();})
-           .sort(function(a,b){return a.date<b.date?-1:1;}); t='活动'; }
+           .sort(function(a,b){return a.date!==b.date?(a.date<b.date?-1:1):(a.slot-b.slot);}); t='活动'; }
   title.textContent=t+'（'+arr.length+'）';
   if(!arr.length){box.innerHTML='<div class="empty">该时间段暂无活动</div>';return;}
   var groups={}, order=[];
